@@ -89,62 +89,107 @@ const EMPTY_DAILY: DailyData = {
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
+const MAX_STORED_DAYS = 30;
+
+function pruneTodayDays(
+  days: Record<string, Partial<DailyData>>,
+  keepKey: string,
+): Record<string, Partial<DailyData>> {
+  const keys = Object.keys(days).sort((a, b) => b.localeCompare(a));
+  const kept: Record<string, Partial<DailyData>> = {};
+  for (const key of keys) {
+    if (Object.keys(kept).length < MAX_STORED_DAYS || key === keepKey) {
+      kept[key] = days[key];
+    }
+  }
+  return kept;
+}
+
 export function useTodayPage() {
   const { dataUid } = useAuth();
   const todayKey = format(new Date(), "yyyy-MM-dd");
 
   const [config, setConfig] = useState<TodayConfig>(DEFAULT_CONFIG);
   const [daily, setDaily] = useState<DailyData>(EMPTY_DAILY);
+  const [allDays, setAllDays] = useState<Record<string, Partial<DailyData>>>({});
   const [loading, setLoading] = useState(true);
 
-  // Listen to config
+  // Listen to today config and today's daily data stored on users/{dataUid}
+  // (mirrors useTodayLayout / useDashboardLayout so it works under deployed users/{uid} rules).
   useEffect(() => {
-    if (!dataUid) return;
-    const ref = doc(db, "todayConfig", dataUid);
-    return onSnapshot(ref, (snap) => {
-      if (snap.exists()) {
-        const data = snap.data() as Partial<TodayConfig>;
-        // Merge saved blocks with any new block types not yet in saved config
-        const savedBlocks = Array.isArray(data.blocks) ? data.blocks : [];
-        const savedIds = new Set(savedBlocks.map((b) => b.id));
-        const newDefaults = DEFAULT_BLOCKS.filter((b) => !savedIds.has(b.id));
-        setConfig({
-          blocks: [...savedBlocks, ...newDefaults],
-          habits: Array.isArray(data.habits) ? data.habits : [],
-        });
-      } else {
-        setConfig(DEFAULT_CONFIG);
-      }
-    });
-  }, [dataUid]);
-
-  // Listen to today's daily data
-  useEffect(() => {
-    if (!dataUid) return;
-    const ref = doc(db, "todayData", dataUid, "days", todayKey);
-    return onSnapshot(ref, (snap) => {
-      if (snap.exists()) {
-        setDaily({ ...EMPTY_DAILY, ...(snap.data() as Partial<DailyData>) });
-      } else {
-        setDaily(EMPTY_DAILY);
-      }
+    if (!dataUid) {
+      setConfig(DEFAULT_CONFIG);
+      setDaily(EMPTY_DAILY);
+      setAllDays({});
       setLoading(false);
-    });
+      return;
+    }
+
+    const ref = doc(db, "users", dataUid);
+    return onSnapshot(
+      ref,
+      (snap) => {
+        if (snap.exists()) {
+          const userData = snap.data() as {
+            todayConfig?: Partial<TodayConfig>;
+            todayDays?: Record<string, Partial<DailyData>>;
+          };
+
+          const rawConfig = userData.todayConfig;
+          if (rawConfig && typeof rawConfig === "object") {
+            const savedBlocks = Array.isArray(rawConfig.blocks) ? rawConfig.blocks : [];
+            const savedIds = new Set(savedBlocks.map((b) => b.id));
+            const newDefaults = DEFAULT_BLOCKS.filter((b) => !savedIds.has(b.id));
+            setConfig({
+              blocks: [...savedBlocks, ...newDefaults],
+              habits: Array.isArray(rawConfig.habits) ? rawConfig.habits : [],
+            });
+          } else {
+            setConfig(DEFAULT_CONFIG);
+          }
+
+          const daysMap =
+            userData.todayDays && typeof userData.todayDays === "object"
+              ? userData.todayDays
+              : {};
+          setAllDays(daysMap);
+          const todayEntry = daysMap[todayKey];
+          if (todayEntry && typeof todayEntry === "object") {
+            setDaily({ ...EMPTY_DAILY, ...todayEntry });
+          } else {
+            setDaily(EMPTY_DAILY);
+          }
+        } else {
+          setConfig(DEFAULT_CONFIG);
+          setAllDays({});
+          setDaily(EMPTY_DAILY);
+        }
+        setLoading(false);
+      },
+      () => {
+        setConfig(DEFAULT_CONFIG);
+        setAllDays({});
+        setDaily(EMPTY_DAILY);
+        setLoading(false);
+      },
+    );
   }, [dataUid, todayKey]);
 
   const saveConfig = useCallback(async (updates: Partial<TodayConfig>) => {
     if (!dataUid) return;
     const next = { ...config, ...updates };
     setConfig(next);
-    await setDoc(doc(db, "todayConfig", dataUid), next, { merge: true });
+    await setDoc(doc(db, "users", dataUid), { todayConfig: next }, { merge: true });
   }, [dataUid, config]);
 
   const saveDaily = useCallback(async (updates: Partial<DailyData>) => {
     if (!dataUid) return;
     const next = { ...daily, ...updates };
     setDaily(next);
-    await setDoc(doc(db, "todayData", dataUid, "days", todayKey), next, { merge: true });
-  }, [dataUid, daily, todayKey]);
+    const nextDays = pruneTodayDays({ ...allDays, [todayKey]: next }, todayKey);
+    setAllDays(nextDays);
+    await setDoc(doc(db, "users", dataUid), { todayDays: nextDays }, { merge: true });
+  }, [dataUid, daily, allDays, todayKey]);
 
   // Block management helpers
   const setBlockEnabled = useCallback((id: string, enabled: boolean) => {

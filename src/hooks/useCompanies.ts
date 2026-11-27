@@ -136,7 +136,7 @@ export function useCompanies(scopeUserId?: string) {
         });
       setCompanies(next);
       setLoading(false);
-    });
+    }, () => setLoading(false));
     return unsub;
   }, [uid, dataUid, scopeUserId, sharedWithMe]);
 
@@ -191,7 +191,7 @@ export function useCompanyLogins(companyId: string | undefined) {
     const q = query(collection(db, "companies", companyId, "logins"), orderBy("service"));
     return onSnapshot(q, (snap) => {
       setLogins(snap.docs.map((d) => ({ id: d.id, ...d.data() } as CompanyLogin)));
-    });
+    }, () => {});
   }, [companyId]);
 
   const addLogin = useCallback(async (login: Omit<CompanyLogin, "id">) => {
@@ -222,7 +222,7 @@ export function useCompanyServices(companyId: string | undefined) {
     const q = query(collection(db, "companies", companyId, "services"), orderBy("name"));
     return onSnapshot(q, (snap) => {
       setServices(snap.docs.map((d) => ({ id: d.id, ...d.data() } as CompanyService)));
-    });
+    }, () => {});
   }, [companyId]);
 
   const addService = useCallback(async (service: Omit<CompanyService, "id">) => {
@@ -496,7 +496,7 @@ export function useCompanyInsurance(companyId: string | undefined) {
     );
     return onSnapshot(q, (snap) => {
       setPolicies(snap.docs.map((d) => ({ id: d.id, ...d.data() } as CompanyInsurance)));
-    });
+    }, () => {});
   }, [companyId]);
 
   const addPolicy = useCallback(async (policy: Omit<CompanyInsurance, "id" | "createdAt">) => {
@@ -533,7 +533,7 @@ export function useCompanyIncome(companyId: string | undefined) {
     );
     return onSnapshot(q, (snap) => {
       setIncomes(snap.docs.map((d) => ({ id: d.id, ...d.data() } as CompanyIncome)));
-    });
+    }, () => {});
   }, [companyId]);
 
   const addIncome = useCallback(async (income: Omit<CompanyIncome, "id" | "createdAt">) => {
@@ -571,7 +571,7 @@ export function useCompanyTaxReturns(companyId: string | undefined) {
     );
     return onSnapshot(q, (snap) => {
       setTaxReturns(snap.docs.map((d) => ({ id: d.id, ...d.data() } as CompanyTaxReturn)));
-    });
+    }, () => {});
   }, [companyId]);
 
   const addReturn = useCallback(async (ret: Omit<CompanyTaxReturn, "id" | "createdAt">) => {
@@ -630,7 +630,7 @@ export function useMultiCompanyFinance(companyIds: string[]) {
               expenses: prev[cid]?.expenses ?? [],
             },
           }));
-        }),
+        }, () => {}),
         onSnapshot(eQ, (snap) => {
           setData((prev) => ({
             ...prev,
@@ -639,7 +639,7 @@ export function useMultiCompanyFinance(companyIds: string[]) {
               expenses: snap.docs.map((d) => ({ id: d.id, ...d.data() } as CompanyExpense)),
             },
           }));
-        })
+        }, () => {})
       );
     });
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { doc, onSnapshot, setDoc, serverTimestamp } from "firebase/firestore";
-import { Fingerprint, KeyRound, LockKeyhole } from "lucide-react";
+import { Fingerprint, KeyRound, LockKeyhole, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/auth/AuthContext";
@@ -8,12 +8,24 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { JEWEL } from "@/lib/brandPalette";
+import {
   changePasswordVaultPin,
   clearVaultBiometrics,
   enableVaultBiometricsWithPin,
   passwordVaultBiometricsAvailable,
   type PasswordVaultConfig,
 } from "@/lib/passwordVaultCrypto";
+import { clearDeviceBiometricKey } from "@/lib/vaultSession";
 
 function PinField({
   label,
@@ -26,7 +38,9 @@ function PinField({
 }) {
   return (
     <div className="space-y-1.5">
-      <Label className="text-xs">{label}</Label>
+      <Label className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/70">
+        {label}
+      </Label>
       <Input
         type="password"
         inputMode="numeric"
@@ -35,13 +49,13 @@ function PinField({
         maxLength={4}
         value={value}
         onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 4))}
-        className="h-10 rounded-xl text-center text-lg tracking-[0.4em] font-bold"
+        className="h-11 rounded-lg border-foreground/20 text-center text-lg font-bold tracking-[0.4em]"
       />
     </div>
   );
 }
 
-/** Log Ins vault passcode + device biometric controls on Settings. */
+/** Secure Files vault passcode and biometric ID controls in Settings. */
 export function ChangeVaultPinCard() {
   const { user, dataUid } = useAuth();
   const [config, setConfig] = useState<PasswordVaultConfig | null>(null);
@@ -52,6 +66,7 @@ export function ChangeVaultPinCard() {
   const [bioPin, setBioPin] = useState("");
   const [saving, setSaving] = useState(false);
   const [bioBusy, setBioBusy] = useState(false);
+  const [confirmDisableOpen, setConfirmDisableOpen] = useState(false);
   const biometricsAvailable = passwordVaultBiometricsAvailable();
   const biometricsEnabled = !!config?.biometric;
 
@@ -96,7 +111,7 @@ export function ChangeVaultPinCard() {
       setCurrentPin("");
       setNewPin("");
       setConfirmPin("");
-      toast.success("Log Ins passcode updated");
+      toast.success("Secure Files passcode updated");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not change passcode");
     } finally {
@@ -107,7 +122,7 @@ export function ChangeVaultPinCard() {
   const enableBiometrics = async () => {
     if (!dataUid || !config) return;
     if (bioPin.length !== 4) {
-      toast.error("Enter your current 4-digit passcode to enable device unlock");
+      toast.error("Enter your current 4-digit passcode to enable Biometric ID");
       return;
     }
     setBioBusy(true);
@@ -120,21 +135,25 @@ export function ChangeVaultPinCard() {
       );
       await saveConfig(next);
       setBioPin("");
-      toast.success("Device unlock enabled for this browser");
+      toast.success("Biometric ID enabled for Secure Files");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not enable device unlock");
+      toast.error(error instanceof Error ? error.message : "Could not enable Biometric ID");
     } finally {
       setBioBusy(false);
     }
   };
 
   const disableBiometrics = async () => {
-    if (!config) return;
-    if (!window.confirm("Turn off device biometric unlock? Your 4-digit passcode will still work.")) return;
+    if (!config || !dataUid) return;
     setBioBusy(true);
     try {
-      await saveConfig(clearVaultBiometrics(config));
-      toast.success("Device unlock turned off");
+      await setDoc(doc(db, "users", dataUid, "vault", "config"), {
+        ...clearVaultBiometrics(config),
+        updatedAt: serverTimestamp(),
+      });
+      await clearDeviceBiometricKey(dataUid);
+      setConfirmDisableOpen(false);
+      toast.success("Biometric ID turned off");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not update vault settings");
     } finally {
@@ -144,18 +163,20 @@ export function ChangeVaultPinCard() {
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-border/60 bg-card p-4 text-sm text-muted-foreground">
-        Checking your Log Ins vault…
+      <div className="rounded-xl border border-foreground/20 bg-card p-4 text-sm text-foreground/75 shadow-card">
+        Checking your Secure Files vault…
       </div>
     );
   }
 
   if (!config) {
     return (
-      <div className="rounded-2xl border border-border/60 bg-muted/25 p-4 text-sm text-muted-foreground">
-        <p className="font-semibold text-foreground">Log Ins vault</p>
-        <p className="mt-1 text-xs">
-          Open Log Ins once to create your vault and 4-digit passcode. You can change it and enable device unlock here afterwards.
+      <div className="overflow-hidden rounded-xl border border-foreground/20 bg-card shadow-card">
+        <div className="band px-4 py-2.5 text-white" style={{ background: JEWEL.ink }}>
+          <p className="text-xs font-bold uppercase tracking-[0.12em]">Secure Files vault</p>
+        </div>
+        <p className="p-4 text-xs text-foreground/80">
+          Open Secure Files once to create your encrypted vault, Biometric ID, and 4-digit recovery passcode. You can manage them here afterwards.
         </p>
       </div>
     );
@@ -163,90 +184,105 @@ export function ChangeVaultPinCard() {
 
   return (
     <div className="space-y-3">
-      <div className="rounded-2xl border border-border/60 bg-card p-4 space-y-3">
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <LockKeyhole className="h-5 w-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">Change Log Ins passcode</p>
-            <p className="text-[11px] text-muted-foreground">
-              This 4-digit code unlocks your encrypted logins. Device biometric unlock (if enabled) stays the same.
-            </p>
-          </div>
+      <div className="overflow-hidden rounded-xl border border-foreground/20 bg-card shadow-card">
+        <div className="band flex items-center gap-2.5 px-4 py-3 text-white" style={{ background: JEWEL.ink }}>
+          <LockKeyhole className="h-4 w-4 shrink-0" />
+          <p className="text-xs font-bold uppercase tracking-[0.12em]">Secure Files recovery passcode</p>
         </div>
-        <div className="grid gap-2 sm:grid-cols-3">
-          <PinField label="Current" value={currentPin} onChange={setCurrentPin} />
-          <PinField label="New" value={newPin} onChange={setNewPin} />
-          <PinField label="Confirm new" value={confirmPin} onChange={setConfirmPin} />
-        </div>
-        <Button
-          className="w-full rounded-xl bg-gradient-primary text-primary-foreground border-0"
-          disabled={saving || currentPin.length !== 4 || newPin.length !== 4 || confirmPin.length !== 4}
-          onClick={() => void save()}
-        >
-          <KeyRound className="mr-2 h-4 w-4" />
-          {saving ? "Updating…" : "Update passcode"}
-        </Button>
-      </div>
-
-      <div className="rounded-2xl border border-border/60 bg-card p-4 space-y-3">
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <Fingerprint className="h-5 w-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">Device unlock</p>
-            <p className="text-[11px] text-muted-foreground">
-              Uses this device’s built-in unlock — Touch ID, Face ID, fingerprint, Windows Hello, or similar.
-              {biometricsEnabled ? " Enabled on this vault." : " Not enabled yet."}
-            </p>
-          </div>
-        </div>
-
-        {!biometricsAvailable ? (
-          <p className="rounded-xl bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-            This browser cannot enrol device biometrics. Use the 4-digit passcode instead.
+        <div className="space-y-3 p-4">
+          <p className="text-xs text-foreground/75">
+            This 4-digit code unlocks your encrypted logins and files if Biometric ID is unavailable. Changing it keeps Biometric ID working.
           </p>
-        ) : biometricsEnabled ? (
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Button
-              variant="outline"
-              className="flex-1 rounded-xl"
-              disabled={bioBusy || bioPin.length !== 4}
-              onClick={() => void enableBiometrics()}
-            >
-              <Fingerprint className="mr-2 h-4 w-4" />
-              {bioBusy ? "Updating…" : "Re-enable on this device"}
-            </Button>
-            <Button
-              variant="outline"
-              className="flex-1 rounded-xl text-destructive hover:text-destructive"
-              disabled={bioBusy}
-              onClick={() => void disableBiometrics()}
-            >
-              Turn off device unlock
-            </Button>
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            <PinField label="Current" value={currentPin} onChange={setCurrentPin} />
+            <PinField label="New" value={newPin} onChange={setNewPin} />
+            <PinField label="Confirm new" value={confirmPin} onChange={setConfirmPin} />
           </div>
-        ) : (
           <Button
-            className="w-full rounded-xl bg-gradient-primary text-primary-foreground border-0"
-            disabled={bioBusy || bioPin.length !== 4}
-            onClick={() => void enableBiometrics()}
+            className="min-h-[42px] w-full"
+            disabled={saving || currentPin.length !== 4 || newPin.length !== 4 || confirmPin.length !== 4}
+            onClick={() => void save()}
           >
-            <Fingerprint className="mr-2 h-4 w-4" />
-            {bioBusy ? "Enabling…" : "Enable device unlock"}
+            <KeyRound />
+            {saving ? "Updating…" : "Update passcode"}
           </Button>
-        )}
-
-        {biometricsAvailable && (
-          <PinField
-            label={biometricsEnabled ? "Passcode (to re-enable on this device)" : "Current passcode"}
-            value={bioPin}
-            onChange={setBioPin}
-          />
-        )}
+        </div>
       </div>
+
+      <div className="overflow-hidden rounded-xl border border-foreground/20 bg-card shadow-card">
+        <div className="band flex items-center gap-2.5 px-4 py-3 text-white" style={{ background: JEWEL.aubergine }}>
+          <Fingerprint className="h-4 w-4 shrink-0" />
+          <p className="text-xs font-bold uppercase tracking-[0.12em]">Biometric ID (24-hour unlock)</p>
+        </div>
+        <div className="space-y-3 p-4">
+          <p className="text-xs text-foreground/80">
+            Uses Touch ID, Face ID, fingerprint, or Windows Hello to unlock Secure Files for 24 hours at a time.
+            {biometricsEnabled ? " Currently enabled on this vault." : " Not enabled yet."}
+          </p>
+
+          {!biometricsAvailable ? (
+            <p className="rounded-lg border border-foreground/20 bg-background px-3 py-2 text-xs text-foreground/75">
+              This browser cannot register Biometric ID. Use your 4-digit recovery passcode instead.
+            </p>
+          ) : (
+            <>
+              <PinField
+                label={biometricsEnabled ? "Passcode to re-enrol on this device" : "Current passcode"}
+                value={bioPin}
+                onChange={setBioPin}
+              />
+              {biometricsEnabled ? (
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    variant="outline"
+                    className="min-h-[42px] flex-1"
+                    disabled={bioBusy || bioPin.length !== 4}
+                    onClick={() => void enableBiometrics()}
+                  >
+                    <Fingerprint />
+                    {bioBusy ? "Updating…" : "Re-enrol on this device"}
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    className="min-h-[42px] flex-1"
+                    disabled={bioBusy}
+                    onClick={() => setConfirmDisableOpen(true)}
+                  >
+                    <ShieldOff />
+                    Turn off Biometric ID
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  className="min-h-[42px] w-full"
+                  disabled={bioBusy || bioPin.length !== 4}
+                  onClick={() => void enableBiometrics()}
+                >
+                  <Fingerprint />
+                  {bioBusy ? "Enabling…" : "Enable Biometric ID"}
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      <AlertDialog open={confirmDisableOpen} onOpenChange={setConfirmDisableOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Turn off Biometric ID?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You will need your 4-digit recovery passcode to unlock Secure Files until you turn Biometric ID back on.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void disableBiometrics()}>
+              Turn off
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

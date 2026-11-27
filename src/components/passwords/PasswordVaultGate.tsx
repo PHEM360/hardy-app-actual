@@ -1,308 +1,400 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Fingerprint, KeyRound, LockKeyhole, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useAuth } from "@/auth/AuthContext";
+import { JEWEL } from "@/lib/brandPalette";
 import {
   createPasswordVault,
-  enrollVaultBiometrics,
+  enrollVaultBiometricsSmart,
+  importPrivateKey,
   passwordVaultBiometricsAvailable,
-  unlockPasswordVaultWithBiometrics,
   unlockPasswordVaultWithPin,
+  unlockVaultWithBiometricsSmart,
   type PasswordVaultConfig,
   type VaultPublicKey,
 } from "@/lib/passwordVaultCrypto";
-import { toast } from "sonner";
 import {
   clearPinThrottle,
   pinThrottleRemaining,
-  readPinThrottle,
   recordFailedPin,
 } from "@/lib/passwordVaultThrottle";
 
+function formatLockoutRemaining(ms: number): string {
+  const seconds = Math.max(1, Math.ceil(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const mins = Math.floor(seconds / 60);
+  const rem = seconds % 60;
+  return rem ? `${mins}m ${rem}s` : `${mins}m`;
+}
+import type { VaultAuthMethod } from "@/lib/vaultSession";
+import { toast } from "sonner";
+
 interface PasswordVaultGateProps {
+  userId: string;
+  displayName: string;
   config: PasswordVaultConfig | null;
-  loading: boolean;
+  onUnlock: (
+    privateKey: CryptoKey,
+    method: VaultAuthMethod,
+    updatedConfig?: PasswordVaultConfig,
+  ) => Promise<void> | void;
   onSetup: (
     config: PasswordVaultConfig,
     publicProfile: VaultPublicKey,
-    privateKey: JsonWebKey,
+    privateKey: CryptoKey,
+    method: VaultAuthMethod,
   ) => Promise<void>;
-  onUnlock: (privateKey: JsonWebKey) => void;
 }
 
-type UnlockMode = "choose" | "passkey" | "pin";
-
 function PinInput({
+  id,
+  label,
   value,
   onChange,
-  label,
   autoFocus,
   disabled,
+  onSubmit,
 }: {
+  id: string;
+  label: string;
   value: string;
   onChange: (value: string) => void;
-  label: string;
   autoFocus?: boolean;
   disabled?: boolean;
+  onSubmit?: () => void;
 }) {
   return (
     <div className="space-y-1.5">
-      <Label>{label}</Label>
+      <Label
+        htmlFor={id}
+        className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/75"
+      >
+        {label}
+      </Label>
       <Input
-        autoFocus={autoFocus}
-        disabled={disabled}
+        id={id}
         type="password"
         inputMode="numeric"
         pattern="[0-9]*"
         autoComplete="off"
         maxLength={4}
+        autoFocus={autoFocus}
+        disabled={disabled}
         value={value}
         onChange={(event) => onChange(event.target.value.replace(/\D/g, "").slice(0, 4))}
-        className="h-12 rounded-xl text-center text-xl tracking-[0.55em] font-bold"
-        aria-label={label}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && onSubmit) onSubmit();
+        }}
+        placeholder="••••"
+        className="h-12 rounded-lg border-foreground/20 bg-background text-center text-2xl font-bold tracking-[0.55em]"
       />
     </div>
   );
 }
 
-function isUserCancelError(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error || "");
-  return /cancel|abort|not allowed|dismiss/i.test(message);
-}
-
 export default function PasswordVaultGate({
+  userId,
+  displayName,
   config,
-  loading,
-  onSetup,
   onUnlock,
+  onSetup,
 }: PasswordVaultGateProps) {
-  const { user, dataUid } = useAuth();
+  const isSetup = !config;
+  const biometricsAvailable = passwordVaultBiometricsAvailable();
+  const biometricsEnabled = !!config?.biometric;
+
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
-  const [addBiometrics, setAddBiometrics] = useState(passwordVaultBiometricsAvailable());
-  const [busy, setBusy] = useState<"pin" | "passkey" | "setup" | null>(null);
-  const [blockedUntil, setBlockedUntil] = useState(0);
-  const [now, setNow] = useState(Date.now());
-  const [mode, setMode] = useState<UnlockMode>("choose");
-  const blockedFor = Math.max(0, blockedUntil - now);
-  const passkeyAvailable = !!config?.biometric && passwordVaultBiometricsAvailable();
+  const [enableBiometrics, setEnableBiometrics] = useState(biometricsAvailable);
+  const [showPinFallback, setShowPinFallback] = useState(!biometricsEnabled);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const autoPromptedRef = useRef(false);
+
+  const remainingMs = isSetup ? 0 : pinThrottleRemaining(userId, now);
+  const lockedOut = !isSetup && remainingMs > 0;
 
   useEffect(() => {
-    if (!dataUid) return;
-    setBlockedUntil(readPinThrottle(dataUid).blockedUntil);
-  }, [dataUid]);
+    if (!lockedOut) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [lockedOut]);
 
   useEffect(() => {
-    if (blockedFor <= 0) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 500);
-    return () => window.clearInterval(timer);
-  }, [blockedFor]);
+    setShowPinFallback(!biometricsEnabled);
+  }, [biometricsEnabled]);
 
+  const handleBiometricUnlock = useCallback(async () => {
+    if (!config || busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const privateKey = await unlockVaultWithBiometricsSmart(userId, config);
+      clearPinThrottle(userId);
+      await onUnlock(privateKey, "biometric");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Biometric unlock did not succeed";
+      setError(message);
+      setShowPinFallback(true);
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, config, onUnlock, userId]);
+
+  // Automatically trigger Biometric ID once when arriving at a biometric-enabled vault.
   useEffect(() => {
-    // Fresh unlock screen each time the gate mounts — user chooses deliberately.
-    setMode("choose");
-    setPin("");
-    setConfirmPin("");
-    setBusy(null);
-  }, [config?.pinSalt]);
+    if (isSetup || !biometricsEnabled || !biometricsAvailable || autoPromptedRef.current) return;
+    autoPromptedRef.current = true;
+    const timer = window.setTimeout(() => {
+      void handleBiometricUnlock();
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [biometricsAvailable, biometricsEnabled, handleBiometricUnlock, isSetup]);
 
-  const setup = async () => {
-    if (!dataUid || pin.length !== 4 || pin !== confirmPin) {
-      toast.error(pin.length !== 4 ? "Choose exactly 4 digits" : "The passcodes do not match");
+  const handleSetup = async () => {
+    setError(null);
+    if (pin.length !== 4) {
+      setError("Choose a 4-digit recovery passcode.");
       return;
     }
-    setBusy("setup");
+    if (pin !== confirmPin) {
+      setError("The two passcodes do not match.");
+      return;
+    }
+    setBusy(true);
     try {
       const created = await createPasswordVault(pin);
-      if (addBiometrics) {
-        created.config.biometric = await enrollVaultBiometrics(
-          dataUid,
-          user?.displayName || user?.email || "Hardy Hub",
-          created.privateKey,
-        );
+      let nextConfig: PasswordVaultConfig = created.config;
+      let authMethod: VaultAuthMethod = "pin";
+      if (enableBiometrics && biometricsAvailable) {
+        try {
+          const biometric = await enrollVaultBiometricsSmart(userId, displayName, created.privateKey);
+          nextConfig = { ...nextConfig, biometric };
+          authMethod = "biometric";
+        } catch (bioErr) {
+          toast.message(
+            bioErr instanceof Error
+              ? `${bioErr.message}. Your 4-digit recovery passcode is ready.`
+              : "Biometric ID could not be set up right now. Your 4-digit recovery passcode is ready.",
+          );
+        }
       }
-      await onSetup(created.config, created.publicProfile, created.privateKey);
-      toast.success("Your password vault is ready");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not set up the vault");
+      const nonExtractable = await importPrivateKey(created.privateKey);
+      await onSetup(nextConfig, created.publicProfile, nonExtractable, authMethod);
+      toast.success("Secure Files vault is ready");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create your vault.");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
-  const unlockWithPin = async () => {
-    if (!config || !dataUid || pin.length !== 4 || busy) return;
-    const remaining = pinThrottleRemaining(dataUid);
-    if (remaining > 0) {
-      setBlockedUntil(Date.now() + remaining);
-      toast.error(`Too many attempts. Try again in ${Math.ceil(remaining / 1000)} seconds.`);
+  const handlePinUnlock = async () => {
+    if (!config) return;
+    setError(null);
+    const currentRemaining = pinThrottleRemaining(userId);
+    if (currentRemaining > 0) {
+      setNow(Date.now());
+      setError(`Too many wrong passcodes. Try again in ${formatLockoutRemaining(currentRemaining)}.`);
       return;
     }
-    setBusy("pin");
-    try {
-      onUnlock(await unlockPasswordVaultWithPin(pin, config));
-      clearPinThrottle(dataUid);
-      setBlockedUntil(0);
-      setPin("");
-    } catch (error) {
-      const throttle = recordFailedPin(dataUid);
-      setBlockedUntil(throttle.blockedUntil);
-      setNow(Date.now());
-      toast.error(error instanceof Error ? error.message : "Could not unlock the vault");
-    } finally {
-      setBusy(null);
+    if (pin.length !== 4) {
+      setError("Enter your 4-digit passcode.");
+      return;
     }
-  };
-
-  const unlockWithPasskey = async () => {
-    if (!config || busy) return;
-    setBusy("passkey");
+    setBusy(true);
     try {
-      onUnlock(await unlockPasswordVaultWithBiometrics(config));
-    } catch (error) {
-      if (!isUserCancelError(error)) {
-        toast.error(error instanceof Error ? error.message : "Could not unlock with passkey");
+      const privateJwk = await unlockPasswordVaultWithPin(pin, config);
+      clearPinThrottle(userId);
+      const nonExtractable = await importPrivateKey(privateJwk);
+
+      let updatedConfig: PasswordVaultConfig | undefined;
+      let authMethod: VaultAuthMethod = "pin";
+      if (!biometricsEnabled && enableBiometrics && biometricsAvailable) {
+        try {
+          const biometric = await enrollVaultBiometricsSmart(userId, displayName, privateJwk);
+          updatedConfig = { ...config, biometric };
+          authMethod = "biometric";
+          toast.success("Biometric ID enabled for Secure Files");
+        } catch (bioErr) {
+          toast.message(
+            bioErr instanceof Error
+              ? `${bioErr.message}. Unlocked with your passcode.`
+              : "Biometric ID was skipped. Unlocked with your passcode.",
+          );
+        }
+      }
+
+      await onUnlock(nonExtractable, authMethod, updatedConfig);
+    } catch (err) {
+      const next = recordFailedPin(userId);
+      const nowMs = Date.now();
+      setNow(nowMs);
+      const nextRemaining = Math.max(0, next.blockedUntil - nowMs);
+      if (nextRemaining > 0) {
+        setError(
+          `Incorrect passcode. Locked for ${formatLockoutRemaining(nextRemaining)} after ${next.failures} failed attempts.`,
+        );
+      } else {
+        setError(err instanceof Error ? err.message : "Incorrect passcode.");
       }
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="rounded-2xl border border-border/60 bg-card p-10 text-center shadow-card">
-        <LockKeyhole className="mx-auto h-8 w-8 animate-pulse text-primary" />
-        <p className="mt-3 text-sm text-muted-foreground">Checking your vault…</p>
-      </div>
-    );
-  }
-
-  const isSetup = !config;
   return (
-    <div className="mx-auto max-w-xl overflow-hidden rounded-2xl border border-primary/20 bg-card shadow-card">
-      <div className="bg-[color-mix(in_srgb,hsl(var(--primary))_14%,hsl(var(--card)))] px-6 py-7 text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-primary text-primary-foreground shadow-lg">
-          {isSetup ? <ShieldCheck className="h-7 w-7" /> : <LockKeyhole className="h-7 w-7" />}
+    <div
+      className="mx-auto max-w-md overflow-hidden rounded-2xl border border-foreground/20 bg-card shadow-card"
+      style={{ ["--sec" as string]: JEWEL.ink }}
+    >
+      <div
+        className="band px-5 py-4 text-white"
+        style={{ background: JEWEL.ink }}
+      >
+        <div className="flex items-center gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/15 text-white">
+            {isSetup ? (
+              <ShieldCheck className="h-5 w-5" />
+            ) : biometricsEnabled ? (
+              <Fingerprint className="h-5 w-5" />
+            ) : (
+              <LockKeyhole className="h-5 w-5" />
+            )}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-white/75">
+              End-to-end encrypted vault
+            </p>
+            <h2 className="font-display text-xl font-bold leading-tight text-white">
+              {isSetup ? "Set up Secure Files" : "Unlock Secure Files"}
+            </h2>
+          </div>
         </div>
-        <h2 className="mt-4 font-display text-xl font-bold">
-          {isSetup ? "Create your private vault" : "Unlock Log Ins"}
-        </h2>
-        <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-          {isSetup
-            ? "Your passwords are encrypted on this device before they are saved."
-            : "Choose passkey or your 4-digit code — nothing runs until you pick one."}
-        </p>
       </div>
 
-      <div className="space-y-4 p-6">
-        {isSetup ? (
-          <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <PinInput value={pin} onChange={setPin} label="Choose 4-digit passcode" autoFocus />
-              <PinInput value={confirmPin} onChange={setConfirmPin} label="Confirm passcode" />
-            </div>
-            {passwordVaultBiometricsAvailable() && (
-              <button
-                type="button"
-                onClick={() => setAddBiometrics((value) => !value)}
-                className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors ${
-                  addBiometrics ? "border-primary/40 bg-primary/10" : "border-border bg-muted/30"
-                }`}
-              >
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-card text-primary shadow-sm">
-                  <Fingerprint className="h-5 w-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold">Also enable passkey unlock</span>
-                  <span className="block text-xs text-muted-foreground">
-                    Touch ID, Face ID, fingerprint, Windows Hello — whatever this device supports
-                  </span>
-                </span>
-                <span className={`h-5 w-9 rounded-full p-0.5 ${addBiometrics ? "bg-primary" : "bg-muted-foreground/30"}`}>
-                  <span className={`block h-4 w-4 rounded-full bg-white transition-transform ${addBiometrics ? "translate-x-4" : ""}`} />
-                </span>
-              </button>
-            )}
+      <div className="space-y-4 p-5">
+        <p className="text-xs leading-relaxed text-foreground/80">
+          {isSetup
+            ? "Your logins, passwords, files, and photos are encrypted on your device before they are saved. Biometric ID keeps your vault unlocked for 24 hours at a time."
+            : "Verify with Biometric ID to open your encrypted logins, files, and photos. Once unlocked, this device stays open for 24 hours unless you lock it sooner."}
+        </p>
+
+        {!isSetup && biometricsEnabled && (
+          <div className="space-y-2.5">
             <Button
-              className="h-11 w-full rounded-xl bg-gradient-primary"
-              disabled={busy !== null || pin.length !== 4 || confirmPin.length !== 4}
-              onClick={() => void setup()}
+              type="button"
+              className="min-h-[48px] w-full"
+              disabled={busy}
+              onClick={() => void handleBiometricUnlock()}
             >
-              <ShieldCheck className="mr-2 h-4 w-4" />
-              {busy === "setup" ? "Securing your vault…" : "Create secure vault"}
+              <Fingerprint />
+              {busy ? "Verifying Biometric ID…" : "Unlock with Biometric ID"}
             </Button>
-          </>
-        ) : mode === "choose" ? (
-          <>
-            {passkeyAvailable ? (
+
+            {!showPinFallback && (
               <Button
-                className="h-12 w-full rounded-xl bg-gradient-primary"
-                disabled={busy !== null}
-                onClick={() => {
-                  setMode("passkey");
-                  void unlockWithPasskey();
-                }}
+                type="button"
+                variant="outline"
+                className="min-h-[42px] w-full"
+                disabled={busy}
+                onClick={() => setShowPinFallback(true)}
               >
-                <Fingerprint className="mr-2 h-5 w-5" />
-                Unlock with passkey
+                <KeyRound />
+                Use 4-digit recovery passcode
               </Button>
-            ) : (
-              <p className="rounded-xl bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                Passkey unlock isn’t set up on this device. Use your 4-digit code, or enable passkey in Settings.
-              </p>
             )}
+          </div>
+        )}
+
+        {(isSetup || showPinFallback) && (
+          <div className="space-y-3">
+            {!isSetup && biometricsEnabled && (
+              <div className="border-t border-foreground/15 pt-3">
+                <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/65">
+                  Recovery passcode fallback
+                </p>
+              </div>
+            )}
+
+            <PinInput
+              id="vault-pin"
+              label={isSetup ? "Choose a 4-digit recovery passcode" : "4-digit passcode"}
+              value={pin}
+              onChange={setPin}
+              autoFocus={isSetup || !biometricsEnabled}
+              disabled={busy || lockedOut}
+              onSubmit={isSetup ? undefined : () => void handlePinUnlock()}
+            />
+
+            {isSetup && (
+              <PinInput
+                id="vault-pin-confirm"
+                label="Confirm recovery passcode"
+                value={confirmPin}
+                onChange={setConfirmPin}
+                disabled={busy}
+                onSubmit={() => void handleSetup()}
+              />
+            )}
+
+            {(isSetup || !biometricsEnabled) && biometricsAvailable && (
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border border-foreground/20 bg-background px-3 py-2.5 text-xs font-medium text-foreground">
+                <input
+                  type="checkbox"
+                  checked={enableBiometrics}
+                  onChange={(event) => setEnableBiometrics(event.target.checked)}
+                  className="h-4 w-4 accent-[var(--sec)]"
+                />
+                <Fingerprint className="h-4 w-4 shrink-0 text-foreground/80" />
+                <span>
+                  {isSetup
+                    ? "Enable Biometric ID (Face ID, Touch ID, or fingerprint)"
+                    : "Enable Biometric ID on this device after unlocking"}
+                </span>
+              </label>
+            )}
+
             <Button
-              variant="outline"
-              className="h-12 w-full rounded-xl"
-              disabled={busy !== null}
-              onClick={() => setMode("pin")}
+              type="button"
+              variant={biometricsEnabled && !isSetup ? "outline" : "default"}
+              className="min-h-[46px] w-full"
+              disabled={
+                busy ||
+                lockedOut ||
+                pin.length !== 4 ||
+                (isSetup && confirmPin.length !== 4)
+              }
+              onClick={() => void (isSetup ? handleSetup() : handlePinUnlock())}
             >
-              <KeyRound className="mr-2 h-5 w-5" />
-              Unlock with 4-digit code
-            </Button>
-          </>
-        ) : mode === "passkey" ? (
-          <>
-            <Button
-              className="h-12 w-full rounded-xl bg-gradient-primary"
-              disabled={busy !== null}
-              onClick={() => void unlockWithPasskey()}
-            >
-              <Fingerprint className="mr-2 h-5 w-5" />
-              {busy === "passkey" ? "Waiting for passkey…" : "Try passkey again"}
-            </Button>
-            <Button variant="ghost" className="w-full rounded-xl" disabled={busy !== null} onClick={() => setMode("choose")}>
-              Back to options
-            </Button>
-            <Button variant="outline" className="w-full rounded-xl" disabled={busy !== null} onClick={() => setMode("pin")}>
-              Use 4-digit code instead
-            </Button>
-          </>
-        ) : (
-          <>
-            <PinInput value={pin} onChange={setPin} label="4-digit passcode" autoFocus disabled={busy === "pin"} />
-            <Button
-              className="h-11 w-full rounded-xl bg-gradient-primary text-primary-foreground border-0"
-              disabled={busy !== null || pin.length !== 4 || blockedFor > 0}
-              onClick={() => void unlockWithPin()}
-            >
-              <KeyRound className="mr-2 h-4 w-4" />
-              {busy === "pin"
-                ? "Unlocking…"
-                : blockedFor > 0
-                  ? `Try again in ${Math.ceil(blockedFor / 1000)}s`
+              <KeyRound />
+              {busy
+                ? isSetup
+                  ? "Securing vault…"
+                  : "Unlocking…"
+                : isSetup
+                  ? "Create Secure Files vault"
                   : "Unlock with passcode"}
             </Button>
-            <Button variant="ghost" className="w-full rounded-xl" disabled={busy !== null} onClick={() => setMode("choose")}>
-              Back to options
-            </Button>
-          </>
+          </div>
         )}
-        <div className="flex items-start gap-2 rounded-xl bg-muted/50 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-          Passwords stay end-to-end encrypted — Hardy Hub cannot read them.
+
+        {lockedOut && !error && (
+          <div className="rounded-lg border border-foreground/20 bg-[#9B2C2C] px-3 py-2.5 text-xs font-medium text-white">
+            Too many wrong passcodes. Try again in {formatLockoutRemaining(remainingMs)}.
+          </div>
+        )}
+
+        {error && (
+          <div className="rounded-lg border border-foreground/20 bg-[#9B2C2C] px-3 py-2.5 text-xs font-medium text-white">
+            {error}
+          </div>
+        )}
+
+        <div className="rounded-lg border border-foreground/15 bg-background px-3.5 py-2.5 text-[11px] leading-relaxed text-foreground/75">
+          Your encryption keys never leave your device in plain form. Sharing a login or file wraps its key individually for each chosen person or household member.
         </div>
       </div>
     </div>

@@ -608,6 +608,16 @@ service cloud.firestore {
       allow read, write: if isOwner(userId);
     }
 
+    // Strict household membership check with no admin bypass, used for
+    // end-to-end encrypted vault items (logins and secure files).
+    function isStrictHouseholdMember(householdId) {
+      return isAuthenticated() &&
+        householdId != null &&
+        householdId != "" &&
+        exists(/databases/$(database)/documents/households/$(householdId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/households/$(householdId)).data.memberIds;
+    }
+
     // Password-vault records are ciphertext. Owners may migrate legacy records,
     // but shared users can only read records after client-side encryption.
     // Admins do not receive implicit vault access.
@@ -624,6 +634,11 @@ service cloud.firestore {
             (
               'individualAccess' in resource.data &&
               request.auth.uid in resource.data.individualAccess
+            ) ||
+            (
+              'sharedHouseholdId' in resource.data &&
+              resource.data.sharedHouseholdId != null &&
+              isStrictHouseholdMember(resource.data.sharedHouseholdId)
             )
           )
         )
@@ -649,6 +664,50 @@ service cloud.firestore {
         )
       );
       allow delete: if isOwner(userId) && meetsModuleSecurity("passwords");
+    }
+
+    // End-to-end encrypted Secure Files & Photos metadata.
+    // Both metadata (metaCipher) and Storage blobs are AES-256-GCM encrypted
+    // client-side before upload. Admins do not receive implicit access.
+    match /secureFiles/{fileId} {
+      allow read: if isAuthenticated() && meetsModuleSecurity("passwords") &&
+        resource.data.encrypted == true && (
+          resource.data.ownerId == request.auth.uid ||
+          (
+            'sharedWithUids' in resource.data &&
+            request.auth.uid in resource.data.sharedWithUids
+          ) ||
+          (
+            'sharedHouseholdId' in resource.data &&
+            resource.data.sharedHouseholdId != null &&
+            isStrictHouseholdMember(resource.data.sharedHouseholdId)
+          )
+        );
+      allow create: if isAuthenticated() && meetsModuleSecurity("passwords") &&
+        request.resource.data.ownerId == request.auth.uid &&
+        request.resource.data.encrypted == true &&
+        (
+          request.resource.data.get('shareMode', 'private') == 'private' ||
+          request.resource.data.get('shareMode', 'private') == 'selected' ||
+          (
+            request.resource.data.get('shareMode', 'private') == 'household' &&
+            isStrictHouseholdMember(request.resource.data.get('sharedHouseholdId', ''))
+          )
+        );
+      allow update: if isAuthenticated() && meetsModuleSecurity("passwords") &&
+        resource.data.ownerId == request.auth.uid &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.encrypted == true &&
+        (
+          request.resource.data.get('shareMode', 'private') == 'private' ||
+          request.resource.data.get('shareMode', 'private') == 'selected' ||
+          (
+            request.resource.data.get('shareMode', 'private') == 'household' &&
+            isStrictHouseholdMember(request.resource.data.get('sharedHouseholdId', ''))
+          )
+        );
+      allow delete: if isAuthenticated() && meetsModuleSecurity("passwords") &&
+        resource.data.ownerId == request.auth.uid;
     }
 
     // Companies - shared via ownerId + sharedWith, or a companies pageShare.
@@ -1182,6 +1241,67 @@ service cloud.firestore {
       allow write: if canEditPage(userId, "documents");
     }
 
+    function canReadUserStoreItem(data) {
+      return isAuthenticated() && (
+        data.ownerId == request.auth.uid ||
+        (data.sharedHouseholdId != null && canAccessHousehold(data.sharedHouseholdId)) ||
+        request.auth.uid in data.sharedWithUids
+      );
+    }
+
+    function validUserStoreShare(data) {
+      return data.shareMode in ['private', 'household', 'selected'] &&
+        (data.shareMode != 'household' || (data.sharedHouseholdId is string && canAccessHousehold(data.sharedHouseholdId))) &&
+        (data.shareMode == 'household' || data.sharedHouseholdId == null) &&
+        data.sharedWithUids is list &&
+        (data.shareMode == 'selected' || data.sharedWithUids.size() == 0);
+    }
+
+    // Per-user document store (private, household, or selected users)
+    match /userDocuments/{docId} {
+      allow read: if canReadUserStoreItem(resource.data);
+      allow create: if isAuthenticated() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        validUserStoreShare(request.resource.data);
+      allow update: if (
+        isAuthenticated() &&
+        resource.data.ownerId == request.auth.uid &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        validUserStoreShare(request.resource.data)
+      ) || (
+        canReadUserStoreItem(resource.data) &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acknowledgedBy', 'comments', 'updatedAt'])
+      );
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Per-user notes store (private, household, or selected users)
+    match /userDocumentNotes/{noteId} {
+      allow read: if canReadUserStoreItem(resource.data);
+      allow create: if isAuthenticated() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        validUserStoreShare(request.resource.data);
+      allow update: if isAuthenticated() &&
+        resource.data.ownerId == request.auth.uid &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        validUserStoreShare(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Per-user cameras store (private, household, or selected users)
+    match /userCameras/{camId} {
+      allow read: if canReadUserStoreItem(resource.data);
+      allow create: if isAuthenticated() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        validUserStoreShare(request.resource.data);
+      allow update: if isAuthenticated() &&
+        resource.data.ownerId == request.auth.uid &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        validUserStoreShare(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
     match /captureInbox/{userId}/items/{itemId} {
       allow read, write: if isOwner(userId);
     }
@@ -1240,6 +1360,16 @@ service cloud.firestore {
     }
     match /dashboardLayouts/{userId} {
       allow read, write: if isOwner(userId) || isAdmin();
+    }
+    match /todayConfig/{userId} {
+      allow read, write: if isOwner(userId) || isAdmin();
+    }
+    match /todayData/{userId}/days/{dayId} {
+      allow read, write: if isOwner(userId) || isAdmin();
+    }
+    match /petDocuments/{userId}/docs/{docId} {
+      allow read: if canViewPage(userId, "pets");
+      allow write: if canEditPage(userId, "pets");
     }
 
     // Default deny all other collections

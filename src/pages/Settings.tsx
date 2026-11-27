@@ -60,10 +60,11 @@ const ALL_NAV_OPTIONS = [
   { path: "/pets",              label: "Pets" },
   { path: "/admin",             label: "Admin" },
   { path: "/companies",         label: "Companies" },
-  { path: "/login-details",     label: "Log In Details" },
+  { path: "/login-details",     label: "Secure Files" },
   { path: "/weight",            label: "Health" },
-  { path: "/households",        label: "Households" },
-  { path: "/household-finance", label: "Household Finance" },
+  { path: "/households",          label: "Household Bills" },
+  { path: "/household-documents", label: "Household Documents" },
+  { path: "/household-finance",   label: "Household Finance" },
   { path: "/tattersalls",       label: "Flats" },
   { path: "/unallocated",       label: "Unallocated" },
   { path: "/ai-analysis",       label: "AI Analysis" },
@@ -1032,7 +1033,7 @@ const Settings = () => {
             <div>
               <p className="text-sm font-semibold">Page security</p>
               <p className="text-[11px] text-muted-foreground">
-                Protected pages reuse a passkey presented within your chosen period. Log Ins uses its own vault passcode / device biometrics. Remote Displays only needs you to be signed in.
+                Protected pages reuse a passkey presented within your chosen period. Secure Files uses its own 24-hour Biometric ID and recovery passcode vault. Remote Displays only needs you to be signed in.
               </p>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">

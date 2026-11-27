@@ -60,7 +60,7 @@ export function useSubstances() {
     const unsub = onSnapshot(doc(db, "substancesConfig", dataUid), (snap) => {
       if (snap.exists()) setConfig(snap.data() as SubstanceConfig);
       else setConfig({});
-    });
+    }, () => {});
     return unsub;
   }, [dataUid]);
 

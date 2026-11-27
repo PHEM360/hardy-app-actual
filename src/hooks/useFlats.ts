@@ -238,7 +238,7 @@ export function useFlat(flatId: string | null) {
             };
           }),
         );
-      },
+      }, () => {},
     );
 
     const unsubNotes = onSnapshot(
@@ -260,7 +260,7 @@ export function useFlat(flatId: string | null) {
             };
           }),
         );
-      },
+      }, () => {},
     );
 
     return () => {

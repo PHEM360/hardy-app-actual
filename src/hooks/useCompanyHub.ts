@@ -38,7 +38,7 @@ export function useCompanyBilling(companyId: string | undefined) {
     return onSnapshot(doc(db, "companies", companyId, "billing", "profile"), (snap) => {
       setProfile({ ...DEFAULT_BILLING_PROFILE, ...(snap.data() as Partial<CompanyBillingProfile> | undefined) });
       setLoading(false);
-    });
+    }, () => setLoading(false));
   }, [companyId]);
 
   const saveProfile = useCallback(async (updates: Partial<CompanyBillingProfile>) => {
@@ -61,7 +61,7 @@ export function useCompanyInvoices(companyId: string | undefined) {
     const q = query(collection(db, "companies", companyId, "invoices"), orderBy("issueDate", "desc"));
     return onSnapshot(q, (snap) => {
       setInvoices(snap.docs.map((item) => ({ id: item.id, companyId, ...item.data() } as CompanyInvoice)));
-    });
+    }, () => {});
   }, [companyId]);
 
   const addInvoice = useCallback(async (invoice: Omit<CompanyInvoice, "id" | "createdAt" | "companyId">) => {
@@ -104,7 +104,7 @@ export function useCompanyBills(companyId: string | undefined) {
     const q = query(collection(db, "companies", companyId, "bills"), orderBy("issueDate", "desc"));
     return onSnapshot(q, (snap) => {
       setBills(snap.docs.map((item) => ({ id: item.id, companyId, ...item.data() } as CompanyBill)));
-    });
+    }, () => {});
   }, [companyId]);
 
   const addBill = useCallback(async (bill: Omit<CompanyBill, "id" | "createdAt" | "companyId">) => {
@@ -147,7 +147,7 @@ export function useCompanyCustomers(companyId: string | undefined) {
     const q = query(collection(db, "companies", companyId, "customers"), orderBy("name", "asc"));
     return onSnapshot(q, (snap) => {
       setCustomers(snap.docs.map((item) => ({ id: item.id, ...item.data() } as CompanyCustomer)));
-    });
+    }, () => {});
   }, [companyId]);
 
   const addCustomer = useCallback(async (customer: Omit<CompanyCustomer, "id" | "createdAt">) => {
@@ -180,7 +180,7 @@ export function useCompanyLeads(companyId: string | undefined) {
     const q = query(collection(db, "companies", companyId, "leads"), orderBy("createdAt", "desc"));
     return onSnapshot(q, (snap) => {
       setLeads(snap.docs.map((item) => ({ id: item.id, companyId, ...item.data() } as CompanyLead)));
-    });
+    }, () => {});
   }, [companyId]);
 
   const addLead = useCallback(async (lead: Omit<CompanyLead, "id" | "createdAt" | "companyId">) => {
@@ -217,7 +217,7 @@ export function useCompanyWebsiteArticles(companyId: string | undefined) {
     const q = query(collection(db, "companies", companyId, "websiteContent"), orderBy("createdAt", "desc"));
     return onSnapshot(q, (snap) => {
       setArticles(snap.docs.map((item) => ({ id: item.id, ...item.data() } as CompanyWebsiteArticle)));
-    });
+    }, () => {});
   }, [companyId]);
 
   const addArticle = useCallback(async (article: Omit<CompanyWebsiteArticle, "id" | "createdAt">) => {
@@ -254,11 +254,11 @@ export function useCompanyBank(companyId: string | undefined) {
     if (!companyId) return;
     const unsubAccounts = onSnapshot(
       query(collection(db, "companies", companyId, "bankAccounts"), orderBy("name", "asc")),
-      (snap) => setAccounts(snap.docs.map((item) => ({ id: item.id, ...item.data() } as CompanyBankAccount))),
+      (snap) => setAccounts(snap.docs.map((item) => ({ id: item.id, ...item.data() } as CompanyBankAccount))), () => {},
     );
     const unsubTx = onSnapshot(
       query(collection(db, "companies", companyId, "bankTransactions"), orderBy("date", "desc")),
-      (snap) => setTransactions(snap.docs.map((item) => ({ id: item.id, ...item.data() } as CompanyBankTransaction))),
+      (snap) => setTransactions(snap.docs.map((item) => ({ id: item.id, ...item.data() } as CompanyBankTransaction))), () => {},
     );
     return () => {
       unsubAccounts();
@@ -306,7 +306,7 @@ export function useAllCompanyInvoices(companyIds: string[]) {
           ...current,
           [id]: snap.docs.map((item) => ({ id: item.id, companyId: id, ...item.data() } as CompanyInvoice)),
         }));
-      }),
+      }, () => {}),
     );
     return () => unsubs.forEach((unsub) => unsub());
   }, [key]);
@@ -329,7 +329,7 @@ export function useAllCompanyBills(companyIds: string[]) {
           ...current,
           [id]: snap.docs.map((item) => ({ id: item.id, companyId: id, ...item.data() } as CompanyBill)),
         }));
-      }),
+      }, () => {}),
     );
     return () => unsubs.forEach((unsub) => unsub());
   }, [key]);
@@ -352,7 +352,7 @@ export function useAllCompanyBank(companyIds: string[]) {
           ...current,
           [id]: snap.docs.map((item) => ({ id: item.id, ...item.data() } as CompanyBankTransaction)),
         }));
-      }),
+      }, () => {}),
     );
     return () => unsubs.forEach((unsub) => unsub());
   }, [key]);
@@ -375,7 +375,7 @@ export function useAllCompanyLeads(companyIds: string[]) {
           ...current,
           [id]: snap.docs.map((item) => ({ id: item.id, companyId: id, ...item.data() } as CompanyLead)),
         }));
-      }),
+      }, () => {}),
     );
     return () => unsubs.forEach((unsub) => unsub());
   }, [key]);

@@ -139,9 +139,12 @@ export function resolveAutoScene(atmosphere: ThemeAtmosphere, isNight: boolean):
 
 export function resolveChromeScene(
   chosen: string | undefined,
-  opts: { atmosphere?: ThemeAtmosphere; isNight?: boolean; fallback?: ChromeSceneId } = {},
+  opts: { atmosphere?: ThemeAtmosphere; isNight?: boolean; fallback?: ChromeSceneId; defaultScene?: ChromeSceneId } = {},
 ): ChromeSceneId {
-  if (chosen === "auto") return resolveAutoScene(opts.atmosphere ?? "none", opts.isNight ?? false);
+  if (chosen === "auto") {
+    if (opts.defaultScene) return opts.defaultScene;
+    return resolveAutoScene(opts.atmosphere ?? "none", opts.isNight ?? false);
+  }
   return normalizeChromeScene(chosen) ?? opts.fallback ?? "none";
 }
 

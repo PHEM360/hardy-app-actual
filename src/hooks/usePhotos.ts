@@ -100,7 +100,7 @@ export function usePhotos(scopeUserId?: string | null) {
           const others = current.filter((item) => !(item.ownerId === uid && item.albumId === album.id));
           return [...others, ...next];
         });
-      }),
+      }, () => {}),
     );
     return () => unsubs.forEach((unsub) => unsub());
   }, [uid, albums]);
@@ -142,7 +142,7 @@ export function usePhotos(scopeUserId?: string | null) {
           const others = current.filter((item) => !(item.ownerId === album.ownerId && item.id === album.id));
           return [...others, album];
         });
-      }),
+      }, () => {}),
       onSnapshot(collection(db, "photos", grant.ownerId, "albums", grant.albumId, "items"), async (snap) => {
         const next = await Promise.all(
           snap.docs.map((d) => hydratePhoto(itemFromDoc(d.id, grant.ownerId, grant.albumId, d.data() as Record<string, unknown>))),
@@ -151,7 +151,7 @@ export function usePhotos(scopeUserId?: string | null) {
           const others = current.filter((item) => !(item.ownerId === grant.ownerId && item.albumId === grant.albumId));
           return [...others, ...next];
         });
-      }),
+      }, () => {}),
     ]);
     return () => unsubs.forEach((unsub) => unsub());
   }, [incomingGrants]);

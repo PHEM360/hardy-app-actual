@@ -37,6 +37,9 @@ export function useDocuments(scopeUserId?: string) {
     const unsub = onSnapshot(q, (snap) => {
       setDocuments(snap.docs.map((d) => ({ id: d.id, ...d.data() } as UserDocument)));
       setLoading(false);
+    }, () => {
+      setDocuments([]);
+      setLoading(false);
     });
     return unsub;
   }, [uid]);

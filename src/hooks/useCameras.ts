@@ -42,6 +42,9 @@ export function useCameras() {
           .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
       );
       setLoading(false);
+    }, () => {
+      setCameras([]);
+      setLoading(false);
     });
     return unsub;
   }, [activeHouseholdId]);

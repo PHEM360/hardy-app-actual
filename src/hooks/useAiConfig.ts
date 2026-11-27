@@ -1,22 +1,36 @@
 import { useEffect, useState, useCallback } from "react";
 import { doc, onSnapshot, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { useAuth } from "@/auth/AuthContext";
 
 // Stores OpenAI API key in Firestore appConfig/ai
 // Readable by any authenticated user (private family app).
 // Key is used client-side to call the OpenAI REST API directly.
 
 export function useAiConfig() {
+  const { user } = useAuth();
   const [apiKey, setApiKey] = useState<string>("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const unsub = onSnapshot(doc(db, "appConfig", "ai"), (snap) => {
-      setApiKey(snap.data()?.openaiKey ?? "");
+    if (!user) {
+      setApiKey("");
       setLoading(false);
-    });
+      return;
+    }
+    const unsub = onSnapshot(
+      doc(db, "appConfig", "ai"),
+      (snap) => {
+        setApiKey(snap.data()?.openaiKey ?? "");
+        setLoading(false);
+      },
+      () => {
+        setApiKey("");
+        setLoading(false);
+      },
+    );
     return unsub;
-  }, []);
+  }, [user]);
 
   const saveApiKey = useCallback(async (key: string) => {
     await setDoc(doc(db, "appConfig", "ai"), { openaiKey: key.trim() }, { merge: true });

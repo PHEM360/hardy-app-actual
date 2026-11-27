@@ -28,6 +28,7 @@ import {
   Mail,
   Phone,
   Inbox,
+  FolderOpen,
 } from "lucide-react";
 import { useEffectiveRole } from "@/auth/useEffectiveRole";
 import { useUserProfile } from "@/hooks/useUserProfile";
@@ -105,7 +106,7 @@ const SECTIONS: Section[] = [
         iconColor: "#fff",
       },
       {
-        label: "Log Ins",
+        label: "Secure Files",
         icon: KeyRound,
         route: "/login-details",
         gradient: "linear-gradient(135deg, hsl(265,55%,55%), hsl(275,53%,48%))",
@@ -174,10 +175,17 @@ const SECTIONS: Section[] = [
     title: "Home & Wellbeing",
     items: [
       {
-        label: "Households",
+        label: "Household Bills",
         icon: Users,
         route: "/households",
         gradient: "linear-gradient(135deg, hsl(28,65%,52%), hsl(18,60%,46%))",
+        iconColor: "#fff",
+      },
+      {
+        label: "Household Documents",
+        icon: FolderOpen,
+        route: "/household-documents",
+        gradient: "linear-gradient(135deg, #17475C, #1B5E5A)",
         iconColor: "#fff",
       },
       {

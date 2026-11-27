@@ -3,8 +3,6 @@ import { createPortal } from "react-dom";
 import FeaturePageShell from "@/components/layout/FeaturePageShell";
 import DocumentScannerSheet from "@/components/DocumentScannerSheet";
 import CamerasSection from "@/components/household/CamerasSection";
-import DocumentsSection from "@/components/household/DocumentsSection";
-import NotesSection from "@/components/household/NotesSection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -2073,13 +2071,11 @@ export default function Households() {
   const [editItem, setEditItem] = useState<Omit<HouseholdItem, "id" | "createdAt"> | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<HouseholdItem | null>(null);
-  const [activeTab, setActiveTab] = useState<"items" | "cameras" | "documents" | "notes">("items");
+  const [activeTab, setActiveTab] = useState<"items" | "cameras">("items");
   const HH_ACCENT = "hsl(30,60%,50%)";
   const TABS = [
-    { id: "items" as const, label: "Items", icon: Home },
+    { id: "items" as const, label: "Bills", icon: Home },
     { id: "cameras" as const, label: "Cameras", icon: Video },
-    { id: "documents" as const, label: "Docs", icon: FileText },
-    { id: "notes" as const, label: "Notes", icon: StickyNote },
   ];
 
   const railClass = (active: boolean) =>
@@ -2182,7 +2178,7 @@ export default function Households() {
 
   if (householdLoading) {
     return (
-      <FeaturePageShell title="Household" subtitle="Bills, documents and shared records">
+      <FeaturePageShell title="Household Bills" subtitle="Bills, renewals and shared household records">
         <div className="flex items-center justify-center py-20">
           <p className="text-sm text-muted-foreground">Loading…</p>
         </div>
@@ -2192,7 +2188,7 @@ export default function Households() {
 
   if (!hasExplicitHouseholds) {
     return (
-      <FeaturePageShell title="Household" subtitle="Bills, documents and shared records">
+      <FeaturePageShell title="Household Bills" subtitle="Bills, renewals and shared household records">
         <HouseholdSetupCard
           title="Name this household"
           description="Household bills need a real name (not a random ID). Create one here, or ask an admin to add you to an existing household."
@@ -2203,8 +2199,8 @@ export default function Households() {
 
   return (
     <FeaturePageShell
-      title={availableHouseholds.find((h) => h.id === activeHouseholdId)?.name || "Household"}
-      subtitle="Shared with everyone in this household"
+      title={availableHouseholds.find((h) => h.id === activeHouseholdId)?.name || "Household Bills"}
+      subtitle="Household bills shared with everyone in this household"
     >
       {availableHouseholds.length > 1 && (
         <div className="flex flex-wrap gap-1.5 mb-3">
@@ -2353,8 +2349,6 @@ export default function Households() {
           )}
 
           {activeTab === "cameras" && <CamerasSection />}
-          {activeTab === "documents" && <DocumentsSection />}
-          {activeTab === "notes" && <NotesSection />}
         </div>
       </div>
 

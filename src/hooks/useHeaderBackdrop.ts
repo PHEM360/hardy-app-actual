@@ -68,6 +68,7 @@ export function useHeaderBackdrop() {
     ? rotateChromeScene(rotateTick)
     : resolveChromeScene(appearance.headerScene, {
         atmosphere: appearance.theme.atmosphere,
+        defaultScene: appearance.theme.defaultHeaderScene,
         isNight,
         fallback: "none",
       });

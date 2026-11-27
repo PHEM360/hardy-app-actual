@@ -1,13 +1,17 @@
 import { useMemo, useState } from "react";
 import {
   FileDown,
+  Home,
   Loader2,
+  Lock,
   Mail,
   Pin,
   Plus,
   Printer,
   StickyNote,
   Trash2,
+  Users,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -37,8 +41,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useHouseholdNotes, useHouseholdSettings } from "@/hooks/useHousehold";
+import { JEWEL } from "@/lib/brandPalette";
+import { useHouseholdSettings } from "@/hooks/useHousehold";
 import { useActiveHousehold } from "@/hooks/useActiveHousehold";
+import { useMyHouseholds } from "@/hooks/useHouseholds";
+import { useAppUsers } from "@/hooks/useAppUsers";
+import { useUserNotesStore, type NoteStoreRecord } from "@/hooks/useDocumentStore";
+import {
+  canManageItem,
+  formatItemDate,
+  matchesNoteSearch,
+  shareSummaryText,
+  type HouseholdGlobalFilters,
+  type ShareConfig,
+} from "@/lib/documentSharing";
 import { DEFAULT_NOTE_TYPES, type HouseholdNote } from "@/types/app";
 import {
   buildHouseholdNotesPdf,
@@ -46,31 +62,30 @@ import {
   printNotesPdf,
   shareOrDownloadNotesPdf,
 } from "@/lib/householdNotesPdf";
+import ShareSelector, { type ShareHouseholdOption } from "@/components/household/ShareSelector";
 
-const ACCENT = "hsl(30,60%,50%)";
+const SEC = JEWEL.bronze;
+
+type ScopeFilter = "all" | "mine" | "shared";
+
+function optionBlockClass(active: boolean) {
+  return `min-h-[40px] rounded-md border px-3 py-1.5 text-xs font-bold transition-colors ${
+    active
+      ? "btn-edge border-[var(--sec)] bg-[var(--sec)] text-white"
+      : "border-foreground/20 bg-card text-foreground hover:border-[var(--sec)]"
+  }`;
+}
 
 function previewText(body: string) {
   const cleaned = body.replace(/\s+/g, " ").trim();
   if (!cleaned) return "Empty note";
-  return cleaned.length > 120 ? `${cleaned.slice(0, 117)}…` : cleaned;
+  return cleaned.length > 130 ? `${cleaned.slice(0, 127)}...` : cleaned;
 }
 
-function formatUpdated(note: HouseholdNote) {
-  const value = note.updatedAt || note.createdAt;
-  if (!value) return "";
-  const ms =
-    typeof value?.toMillis === "function"
-      ? value.toMillis()
-      : typeof value?.seconds === "number"
-        ? value.seconds * 1000
-        : typeof value === "string" || typeof value === "number"
-          ? new Date(value).getTime()
-          : NaN;
-  if (!Number.isFinite(ms)) return "";
-  return new Date(ms).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-  });
+function shareModeIcon(mode: NoteStoreRecord["shareMode"]) {
+  if (mode === "private") return Lock;
+  if (mode === "household") return Home;
+  return Users;
 }
 
 export type NotesSectionPreview = {
@@ -79,19 +94,55 @@ export type NotesSectionPreview = {
   noteTypes?: string[];
 };
 
-export default function NotesSection({ preview }: { preview?: NotesSectionPreview } = {}) {
-  const liveNotes = useHouseholdNotes();
+function toPreviewRecord(note: HouseholdNote, index: number): NoteStoreRecord {
+  const id = note.id || `preview-${index}`;
+  return {
+    ...note,
+    id,
+    storeKey: `preview:${id}`,
+    source: "store",
+    ownerId: note.ownerId || "preview-user",
+    shareMode: note.shareMode || "household",
+    sharedHouseholdId: note.sharedHouseholdId ?? "preview-house",
+    sharedWithUids: note.sharedWithUids ?? [],
+  };
+}
+
+export default function NotesSection({
+  preview,
+  globalFilters,
+  onClearGlobalFilters,
+}: {
+  preview?: NotesSectionPreview;
+  globalFilters?: Pick<HouseholdGlobalFilters, "query" | "userId">;
+  onClearGlobalFilters?: () => void;
+} = {}) {
+  const isPreview = Boolean(preview);
+  const liveNotes = useUserNotesStore(isPreview);
   const liveSettings = useHouseholdSettings();
   const { activeHouseholdId, availableHouseholds } = useActiveHousehold();
+  const { households: myHouseholds } = useMyHouseholds();
+  const appUsers = useAppUsers();
 
-  const [previewNotes, setPreviewNotes] = useState<HouseholdNote[]>(preview?.notes ?? []);
-  const isPreview = Boolean(preview);
+  const [previewNotes, setPreviewNotes] = useState<NoteStoreRecord[]>(() =>
+    (preview?.notes ?? []).map(toPreviewRecord),
+  );
 
   const notes = isPreview ? previewNotes : liveNotes.notes;
   const loading = isPreview ? false : liveNotes.loading;
-  const addNote = liveNotes.addNote;
-  const updateNote = liveNotes.updateNote;
-  const deleteNote = liveNotes.deleteNote;
+  const currentUid = isPreview ? "preview-user" : liveNotes.currentUid;
+
+  const householdOptions = useMemo<ShareHouseholdOption[]>(() => {
+    if (isPreview) {
+      return [{ id: "preview-house", name: preview?.householdName || "Household" }];
+    }
+    const memberMap = new Map(myHouseholds.map((h) => [h.id, h.memberIds]));
+    return availableHouseholds.map((h) => ({
+      id: h.id,
+      name: h.name,
+      memberIds: memberMap.get(h.id),
+    }));
+  }, [isPreview, preview?.householdName, availableHouseholds, myHouseholds]);
 
   const householdName =
     preview?.householdName ||
@@ -104,22 +155,45 @@ export default function NotesSection({ preview }: { preview?: NotesSectionPrevie
       : liveSettings.settings.noteTypes?.length
         ? liveSettings.settings.noteTypes
         : DEFAULT_NOTE_TYPES;
+
+  const [scope, setScope] = useState<ScopeFilter>("all");
   const [filter, setFilter] = useState<string>("all");
   const [editorOpen, setEditorOpen] = useState(false);
-  const [editing, setEditing] = useState<HouseholdNote | null>(null);
+  const [editing, setEditing] = useState<NoteStoreRecord | null>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [noteType, setNoteType] = useState("");
   const [pinned, setPinned] = useState(false);
+  const [share, setShare] = useState<ShareConfig>({
+    shareMode: "private",
+    sharedHouseholdId: activeHouseholdId ?? null,
+    sharedWithUids: [],
+  });
   const [saving, setSaving] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<HouseholdNote | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<NoteStoreRecord | null>(null);
   const [summaryBusy, setSummaryBusy] = useState(false);
 
+  const hasGlobalFilter = Boolean(
+    globalFilters && (globalFilters.query.trim() || globalFilters.userId !== "all"),
+  );
+
   const filtered = useMemo(() => {
-    if (filter === "all") return notes;
-    if (filter === "untyped") return notes.filter((n) => !n.noteType?.trim());
-    return notes.filter((n) => n.noteType === filter);
-  }, [notes, filter]);
+    let list = notes;
+    if (scope === "mine") {
+      list = list.filter((n) => !n.ownerId || n.ownerId === currentUid);
+    } else if (scope === "shared") {
+      list = list.filter((n) => Boolean(n.ownerId) && n.ownerId !== currentUid);
+    }
+    if (filter === "untyped") list = list.filter((n) => !n.noteType?.trim());
+    else if (filter !== "all") list = list.filter((n) => n.noteType === filter);
+
+    if (globalFilters) {
+      list = list.filter((n) =>
+        matchesNoteSearch(n, globalFilters, { appUsers, households: householdOptions }),
+      );
+    }
+    return list;
+  }, [notes, scope, filter, currentUid, globalFilters, appUsers, householdOptions]);
 
   const openNew = () => {
     setEditing(null);
@@ -127,29 +201,55 @@ export default function NotesSection({ preview }: { preview?: NotesSectionPrevie
     setBody("");
     setNoteType(noteTypes[0] || "");
     setPinned(false);
+    setShare({
+      shareMode: "private",
+      sharedHouseholdId: activeHouseholdId ?? householdOptions[0]?.id ?? null,
+      sharedWithUids: [],
+    });
     setEditorOpen(true);
   };
 
-  const openEdit = (note: HouseholdNote) => {
+  const openEdit = (note: NoteStoreRecord) => {
     setEditing(note);
     setTitle(note.title || "");
     setBody(note.body || "");
     setNoteType(note.noteType || "");
     setPinned(Boolean(note.pinned));
+    setShare({
+      shareMode: note.shareMode,
+      sharedHouseholdId: note.sharedHouseholdId ?? activeHouseholdId ?? householdOptions[0]?.id ?? null,
+      sharedWithUids: note.sharedWithUids ?? [],
+    });
     setEditorOpen(true);
   };
 
+  const editingReadOnly = Boolean(editing && !canManageItem(editing, currentUid));
+
   const save = async () => {
+    if (editingReadOnly) return;
+    if (share.shareMode === "household" && !share.sharedHouseholdId) {
+      toast.error("Please choose a household or switch to Don't share.");
+      return;
+    }
+    if (share.shareMode === "selected" && share.sharedWithUids.length === 0) {
+      toast.error("Please select at least one person to share with.");
+      return;
+    }
+
     const nextTitle = title.trim() || "Untitled note";
     setSaving(true);
     try {
       if (isPreview) {
-        const next: HouseholdNote = {
+        const next: NoteStoreRecord = {
           id: editing?.id || `preview-${Date.now()}`,
+          storeKey: editing?.storeKey || `preview:preview-${Date.now()}`,
+          source: "store",
+          ownerId: "preview-user",
           title: nextTitle,
           body,
           noteType,
           pinned,
+          ...share,
           updatedAt: new Date().toISOString(),
           createdAt: editing?.createdAt || new Date().toISOString(),
         };
@@ -158,16 +258,23 @@ export default function NotesSection({ preview }: { preview?: NotesSectionPrevie
           return [next, ...current];
         });
         toast.success(editing ? "Note saved" : "Note added");
-      } else if (editing?.id) {
-        await updateNote(editing.id, {
+      } else if (editing) {
+        await liveNotes.updateNote(editing, {
           title: nextTitle,
           body,
           noteType,
           pinned,
+          share,
         });
         toast.success("Note saved");
       } else {
-        await addNote({ title: nextTitle, body, noteType, pinned });
+        await liveNotes.addNote({
+          title: nextTitle,
+          body,
+          noteType,
+          pinned,
+          share,
+        });
         toast.success("Note added");
       }
       setEditorOpen(false);
@@ -179,20 +286,22 @@ export default function NotesSection({ preview }: { preview?: NotesSectionPrevie
   };
 
   const runSummary = async (mode: "download" | "print" | "share") => {
-    if (!notes.length) {
+    if (!filtered.length) {
       toast.message("Add a few notes first");
       return;
     }
     setSummaryBusy(true);
     try {
-      const blob = buildHouseholdNotesPdf(notes, { householdName, noteTypes });
+      const blob = buildHouseholdNotesPdf(filtered, { householdName, noteTypes });
       const filename = `${householdName.replace(/[^\w\- ]+/g, "").trim() || "household"}-notes.pdf`;
       if (mode === "print") {
         printNotesPdf(blob);
         toast.success("Opening print preview");
       } else if (mode === "share") {
         const result = await shareOrDownloadNotesPdf(blob, filename, { householdName });
-        toast.success(result === "shared" ? "Ready to send" : "PDF downloaded — attach it to the email");
+        toast.success(
+          result === "shared" ? "Ready to send" : "PDF downloaded and ready to attach",
+        );
       } else {
         downloadBlob(blob, filename);
         toast.success("PDF downloaded");
@@ -205,223 +314,320 @@ export default function NotesSection({ preview }: { preview?: NotesSectionPrevie
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" className="rounded-lg bg-gradient-primary" onClick={openNew}>
-          <Plus className="mr-1 h-4 w-4" /> New note
+    <div className="space-y-4" style={{ ["--sec" as string]: SEC }}>
+      {/* Action bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button onClick={openNew}>
+          <Plus /> New note
         </Button>
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Button
             size="sm"
             variant="outline"
-            className="rounded-lg"
-            disabled={summaryBusy || !notes.length}
+            className="min-h-[40px]"
+            disabled={summaryBusy || !filtered.length}
             onClick={() => void runSummary("download")}
           >
-            {summaryBusy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <FileDown className="mr-1 h-3.5 w-3.5" />}
+            {summaryBusy ? <Loader2 className="animate-spin" /> : <FileDown />}
             Summary PDF
           </Button>
           <Button
-            size="sm"
-            variant="ghost"
-            className="rounded-lg"
-            disabled={summaryBusy || !notes.length}
+            size="icon"
+            variant="outline"
+            disabled={summaryBusy || !filtered.length}
             onClick={() => void runSummary("print")}
             title="Print summary"
+            aria-label="Print summary"
           >
-            <Printer className="h-4 w-4" />
+            <Printer />
           </Button>
           <Button
-            size="sm"
-            variant="ghost"
-            className="rounded-lg"
-            disabled={summaryBusy || !notes.length}
+            size="icon"
+            variant="outline"
+            disabled={summaryBusy || !filtered.length}
             onClick={() => void runSummary("share")}
             title="Email or share summary"
+            aria-label="Email or share summary"
           >
-            <Mail className="h-4 w-4" />
+            <Mail />
           </Button>
         </div>
       </div>
 
-      <div
-        className="rounded-2xl border border-border/40 p-2 shadow-card"
-        style={{ background: `color-mix(in srgb, ${ACCENT} 12%, hsl(var(--card)))` }}
-      >
+      {/* Filters */}
+      <div className="space-y-2.5 rounded-xl border border-foreground/20 bg-card p-3 shadow-card">
         <div className="flex flex-wrap gap-1.5">
-          {[
-            { id: "all", label: "All" },
-            ...noteTypes.map((t) => ({ id: t, label: t })),
-            { id: "untyped", label: "Untyped" },
-          ].map((chip) => {
-            const active = filter === chip.id;
-            return (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={() => setFilter(chip.id)}
-                className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? "border-primary/40 bg-gradient-primary text-primary-foreground shadow-sm"
-                    : "border-border/50 bg-card text-foreground hover:bg-card/80"
-                }`}
-              >
-                {chip.label}
-              </button>
-            );
-          })}
-        </div>
-        <p className="mt-2 px-1 text-[11px] text-muted-foreground">
-          Tag types are managed in Household Settings.
-        </p>
-      </div>
-
-      {loading ? (
-        <p className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading notes…
-        </p>
-      ) : filtered.length === 0 ? (
-        <div
-          className="rounded-2xl border border-border/40 p-8 text-center shadow-card"
-          style={{ background: `color-mix(in srgb, ${ACCENT} 10%, hsl(var(--card)))`, borderLeftWidth: 4, borderLeftColor: ACCENT }}
-        >
-          <StickyNote className="mx-auto h-8 w-8 text-primary" />
-          <p className="mt-3 font-display text-lg font-bold">
-            {notes.length === 0 ? "No household notes yet" : "Nothing in this type"}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {notes.length === 0
-              ? "Capture boiler codes, bin days, neighbour names — anything a future owner might need."
-              : "Try another tag, or add a note with this type."}
-          </p>
-          {notes.length === 0 && (
-            <Button className="mt-4 rounded-lg bg-gradient-primary" onClick={openNew}>
-              <Plus className="mr-1 h-4 w-4" /> Write first note
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {filtered.map((note) => (
-            <div
-              key={note.id}
-              role="button"
-              tabIndex={0}
-              onClick={() => openEdit(note)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  openEdit(note);
-                }
-              }}
-              className="group cursor-pointer rounded-2xl border border-border/40 bg-card p-4 text-left shadow-card transition-shadow hover:shadow-elevated"
-              style={{ borderLeftWidth: 4, borderLeftColor: ACCENT }}
+          {(
+            [
+              { id: "all", label: "All notes" },
+              { id: "mine", label: "My notes" },
+              { id: "shared", label: "Shared with me" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setScope(item.id)}
+              className={optionBlockClass(scope === item.id)}
             >
-              <div className="flex items-start gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    {note.pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-primary" />}
-                    <p className="truncate font-semibold">{note.title || "Untitled note"}</p>
-                  </div>
-                  <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{previewText(note.body)}</p>
-                </div>
-                <button
-                  type="button"
-                  className="rounded-lg p-1.5 text-muted-foreground opacity-70 transition-colors hover:bg-destructive/10 hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDeleteTarget(note);
-                  }}
-                  aria-label="Delete note"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-2">
-                {note.noteType ? (
-                  <span
-                    className="truncate rounded-lg border border-border/50 px-2 py-0.5 text-[11px] font-semibold"
-                    style={{ background: `color-mix(in srgb, ${ACCENT} 14%, hsl(var(--card)))` }}
-                  >
-                    {note.noteType}
-                  </span>
-                ) : (
-                  <span className="text-[11px] text-muted-foreground">Untyped</span>
-                )}
-                <span className="shrink-0 text-[11px] text-muted-foreground">{formatUpdated(note)}</span>
-              </div>
-            </div>
+              {item.label}
+            </button>
           ))}
         </div>
-      )}
 
-      <Sheet open={editorOpen} onOpenChange={(o) => !o && setEditorOpen(false)}>
-        <SheetContent side="bottom" className="safe-bottom max-h-[92dvh] overflow-y-auto rounded-t-2xl">
-          <SheetHeader className="pb-2">
-            <SheetTitle>{editing ? "Edit note" : "New note"}</SheetTitle>
-          </SheetHeader>
-          <div className="space-y-4 pb-6 pt-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="hh-note-title">Title</Label>
-              <Input
-                id="hh-note-title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Bin day & recycling"
-                className="rounded-xl"
-                autoFocus
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Type</Label>
-              <Select value={noteType || "__none__"} onValueChange={(v) => setNoteType(v === "__none__" ? "" : v)}>
-                <SelectTrigger className="rounded-xl">
-                  <SelectValue placeholder="Choose a type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">No type</SelectItem>
-                  {noteTypes.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {t}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="hh-note-body">Note</Label>
-              <Textarea
-                id="hh-note-body"
-                rows={10}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                placeholder="Write anything useful for the household…"
-                className="rounded-xl"
-              />
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
-              Pin to top
-            </label>
-            <div className="flex gap-2">
-              <Button className="flex-1 rounded-xl bg-gradient-primary" disabled={saving} onClick={() => void save()}>
-                {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
-                Save
-              </Button>
-              <Button variant="outline" className="rounded-xl" onClick={() => setEditorOpen(false)}>
-                Cancel
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: "all", label: "All types" },
+            ...noteTypes.map((t) => ({ id: t, label: t })),
+            { id: "untyped", label: "Untyped" },
+          ].map((chip) => (
+            <button
+              key={chip.id}
+              type="button"
+              onClick={() => setFilter(chip.id)}
+              className={optionBlockClass(filter === chip.id)}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Notes grid */}
+      {loading ? (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm text-foreground/70">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading notes
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="overflow-hidden rounded-xl border border-foreground/20 bg-card shadow-card">
+          <div
+            className="band flex items-center gap-2.5 px-4 py-3 text-white"
+            style={{ backgroundColor: SEC }}
+          >
+            <StickyNote className="h-5 w-5" />
+            <span className="font-display text-base font-bold">
+              {notes.length === 0 ? "No notes yet" : "No notes match this filter"}
+            </span>
+          </div>
+          <div className="space-y-3 p-4">
+            <p className="text-sm text-foreground/85">
+              {notes.length === 0
+                ? "Keep private notes or share house details, bin days and codes with your household or selected people."
+                : "Choose a different tag, clear your search filters or add a new note."}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {hasGlobalFilter && onClearGlobalFilters && (
+                <Button variant="outline" onClick={onClearGlobalFilters}>
+                  <X /> Clear filters
+                </Button>
+              )}
+              <Button onClick={openNew}>
+                <Plus /> Write a note
               </Button>
             </div>
           </div>
+        </div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {filtered.map((note) => {
+            const canManage = canManageItem(note, currentUid);
+            const ShareIcon = shareModeIcon(note.shareMode);
+            const shareLabel = shareSummaryText(note, currentUid, householdOptions, appUsers);
+            return (
+              <div
+                key={note.storeKey}
+                role="button"
+                tabIndex={0}
+                onClick={() => openEdit(note)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openEdit(note);
+                  }
+                }}
+                className="flex cursor-pointer flex-col rounded-xl border border-foreground/20 border-l-4 border-l-[var(--sec)] bg-card p-4 text-left shadow-card transition-colors hover:border-[var(--sec)]"
+              >
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      {note.pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-[var(--sec)]" />}
+                      <p className="truncate font-bold text-foreground">
+                        {note.title || "Untitled note"}
+                      </p>
+                    </div>
+                    <p className="mt-1 line-clamp-3 text-sm text-foreground/75">
+                      {previewText(note.body)}
+                    </p>
+                  </div>
+                  {canManage && (
+                    <button
+                      type="button"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-foreground/60 hover:bg-destructive/10 hover:text-destructive"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteTarget(note);
+                      }}
+                      aria-label="Delete note"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-foreground/10 pt-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {note.noteType && (
+                      <span
+                        className="rounded-md px-2 py-0.5 text-[11px] font-bold text-white"
+                        style={{ backgroundColor: SEC }}
+                      >
+                        {note.noteType}
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 rounded-md border border-foreground/20 bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                      <ShareIcon className="h-3 w-3" />
+                      {shareLabel}
+                    </span>
+                  </div>
+                  <span className="shrink-0 text-[11px] text-foreground/60">
+                    {formatItemDate(note.updatedAt || note.createdAt)}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Note editor / viewer sheet */}
+      <Sheet open={editorOpen} onOpenChange={(o) => !o && setEditorOpen(false)}>
+        <SheetContent
+          side="bottom"
+          className="safe-bottom max-h-[92dvh] overflow-y-auto rounded-t-2xl"
+          style={{ ["--sec" as string]: SEC }}
+        >
+          <SheetHeader className="pb-2">
+            <SheetTitle className="font-display text-left">
+              {editingReadOnly ? editing?.title || "Shared note" : editing ? "Edit note" : "New note"}
+            </SheetTitle>
+          </SheetHeader>
+
+          {editingReadOnly && editing ? (
+            <div className="space-y-4 pb-6 pt-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {editing.noteType && (
+                  <span
+                    className="rounded-md px-2 py-0.5 text-xs font-bold text-white"
+                    style={{ backgroundColor: SEC }}
+                  >
+                    {editing.noteType}
+                  </span>
+                )}
+                <span className="rounded-md border border-foreground/20 bg-card px-2 py-0.5 text-xs font-semibold text-foreground">
+                  {shareSummaryText(editing, currentUid, householdOptions, appUsers)}
+                </span>
+              </div>
+              <div className="rounded-xl border border-foreground/20 bg-card p-4">
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                  {editing.body || "Empty note"}
+                </p>
+              </div>
+              <Button variant="outline" className="w-full" onClick={() => setEditorOpen(false)}>
+                Close
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-4 pb-6 pt-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="hh-note-title" className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/70">
+                  Title
+                </Label>
+                <Input
+                  id="hh-note-title"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Bin day and recycling"
+                  className="h-11 rounded-lg"
+                  autoFocus
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/70">
+                  Type
+                </Label>
+                <Select
+                  value={noteType || "__none__"}
+                  onValueChange={(v) => setNoteType(v === "__none__" ? "" : v)}
+                >
+                  <SelectTrigger className="h-11 rounded-lg">
+                    <SelectValue placeholder="Choose a type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">No type</SelectItem>
+                    {noteTypes.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        {t}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <ShareSelector
+                value={share}
+                onChange={setShare}
+                households={householdOptions}
+                appUsers={appUsers}
+                currentUid={currentUid}
+                accentColor={SEC}
+              />
+
+              <div className="space-y-1.5">
+                <Label htmlFor="hh-note-body" className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/70">
+                  Note
+                </Label>
+                <Textarea
+                  id="hh-note-body"
+                  rows={8}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  placeholder="Write your note here"
+                  className="rounded-lg"
+                />
+              </div>
+
+              <label className="flex min-h-[40px] cursor-pointer items-center gap-2.5 text-sm font-semibold text-foreground">
+                <input
+                  type="checkbox"
+                  checked={pinned}
+                  onChange={(e) => setPinned(e.target.checked)}
+                  className="h-4 w-4 rounded border-foreground/30"
+                />
+                Pin to top
+              </label>
+
+              <div className="flex gap-2">
+                <Button variant="outline" className="flex-1" onClick={() => setEditorOpen(false)}>
+                  Cancel
+                </Button>
+                <Button className="flex-1" disabled={saving} onClick={() => void save()}>
+                  {saving ? <Loader2 className="animate-spin" /> : <Plus />}
+                  Save note
+                </Button>
+              </div>
+            </div>
+          )}
         </SheetContent>
       </Sheet>
 
+      {/* Delete confirmation */}
       <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this note?</AlertDialogTitle>
             <AlertDialogDescription>
-              “{deleteTarget?.title || "Untitled note"}” will be removed for everyone in this household.
+              "{deleteTarget?.title || "Untitled note"}" will be permanently removed.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -429,12 +635,14 @@ export default function NotesSection({ preview }: { preview?: NotesSectionPrevie
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={async () => {
-                if (!deleteTarget?.id) return;
+                if (!deleteTarget) return;
                 try {
                   if (isPreview) {
-                    setPreviewNotes((current) => current.filter((n) => n.id !== deleteTarget.id));
+                    setPreviewNotes((current) =>
+                      current.filter((n) => n.storeKey !== deleteTarget.storeKey),
+                    );
                   } else {
-                    await deleteNote(deleteTarget.id);
+                    await liveNotes.deleteNote(deleteTarget);
                   }
                   toast.success("Note deleted");
                 } catch (error) {

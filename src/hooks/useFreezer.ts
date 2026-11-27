@@ -23,6 +23,9 @@ export function useFreezer(scopeUserId?: string) {
     return onSnapshot(collection(db, "freezer", uid, "items"), (snapshot) => {
       setItems(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as FreezerItem)));
       setLoading(false);
+    }, () => {
+      setItems([]);
+      setLoading(false);
     });
   }, [uid]);
 

@@ -148,6 +148,30 @@ service firebase.storage {
       allow read, write: if isInteractiveUser() && request.auth.uid == userId;
     }
 
+    // End-to-end encrypted Secure Files blobs (AES-256-GCM ciphertext).
+    // Only the owner or explicitly shared users / household members listed on
+    // the matching Firestore secureFiles/{fileId} doc can fetch ciphertext.
+    match /secureVault/{userId}/{fileId} {
+      allow read: if isInteractiveUser() && (
+        request.auth.uid == userId ||
+        (
+          firestore.exists(/databases/(default)/documents/secureFiles/$(fileId)) &&
+          (
+            request.auth.uid in firestore.get(/databases/(default)/documents/secureFiles/$(fileId)).data.get('sharedWithUids', []) ||
+            (
+              firestore.get(/databases/(default)/documents/secureFiles/$(fileId)).data.get('sharedHouseholdId', null) != null &&
+              firestore.exists(/databases/(default)/documents/households/$(firestore.get(/databases/(default)/documents/secureFiles/$(fileId)).data.sharedHouseholdId)) &&
+              request.auth.uid in firestore.get(/databases/(default)/documents/households/$(firestore.get(/databases/(default)/documents/secureFiles/$(fileId)).data.sharedHouseholdId)).data.memberIds
+            )
+          )
+        )
+      );
+      allow create, update: if isInteractiveUser() &&
+        request.auth.uid == userId &&
+        request.resource.size < 25 * 1024 * 1024;
+      allow delete: if isInteractiveUser() && request.auth.uid == userId;
+    }
+
     match /household/{householdId}/{allPaths=**} {
       allow read, write: if canAccessHousehold(householdId);
     }

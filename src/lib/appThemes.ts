@@ -1,3 +1,6 @@
+import type { ChromeSceneId } from "@/lib/chromeScenes";
+import type { HomeTilesPresetId } from "@/lib/homeLayout";
+
 /** HSL components as used by the app's CSS variables, e.g. "178 62% 30%". */
 export type Hsl = string;
 
@@ -35,15 +38,29 @@ export interface ThemeVars {
 
 export type ThemeAtmosphere = "none" | "stars" | "farm" | "sea" | "celestial";
 
+export type ThemeUiStyle =
+  | "classic"
+  | "nordic"
+  | "atelier"
+  | "obsidian"
+  | "pop_press"
+  | "aurora_play";
+
 export interface AppTheme {
   id: string;
   name: string;
   description: string;
   icon: string;
-  kind: "lifestyle" | "colour";
+  kind: "lifestyle" | "colour" | "experience";
   atmosphere: ThemeAtmosphere;
   decorations: string[];
   defaultLoader: string;
+  uiStyle?: ThemeUiStyle;
+  mood?: string;
+  layoutSummary?: string;
+  motionLevel?: "Calm" | "Refined" | "Ambient" | "Lively" | "Animated";
+  defaultHomePreset?: HomeTilesPresetId;
+  defaultHeaderScene?: ChromeSceneId;
   light: ThemeVars;
   dark: ThemeVars;
 }
@@ -329,6 +346,177 @@ export const APP_THEMES: AppTheme[] = [
       heroFrom: "hsl(16, 35%, 8%)", heroMid: "hsl(24, 28%, 10%)", heroTo: "hsl(200, 22%, 10%)",
     }),
   },
+  // ── 5 Full-Experience Themes: Modern Professional -> Fun & Animated ──
+  {
+    id: "nordic",
+    name: "Nordic Studio",
+    description: "Crisp architectural grid, cool alabaster surfaces and precision hairline chrome",
+    icon: "🏛️",
+    kind: "experience",
+    atmosphere: "none",
+    decorations: [],
+    defaultLoader: "ripple",
+    uiStyle: "nordic",
+    mood: "Modern Professional",
+    layoutSummary: "Compact grid, hairline rail and crisp flat cards",
+    motionLevel: "Calm",
+    defaultHomePreset: "compact",
+    defaultHeaderScene: "glass",
+    light: palette({
+      primary: "218 52% 24%", primaryFg: "210 40% 98%",
+      gold: "194 56% 36%", goldFg: "0 0% 100%",
+      bg: "216 20% 89%", fg: "220 34% 12%", card: "0 0% 100%",
+      muted: "216 16% 83%", mutedFg: "218 16% 36%",
+      accent: "210 28% 92%", accentFg: "218 52% 22%",
+      border: "216 18% 74%", secondary: "214 22% 95%",
+      heroFrom: "hsl(220, 40%, 14%)", heroMid: "hsl(216, 36%, 18%)", heroTo: "hsl(212, 32%, 15%)",
+    }),
+    dark: palette({
+      primary: "204 64% 58%", primaryFg: "220 38% 9%",
+      gold: "190 54% 52%", goldFg: "220 38% 9%",
+      bg: "220 26% 9%", fg: "214 22% 95%", card: "220 22% 14%",
+      muted: "220 18% 19%", mutedFg: "216 14% 68%",
+      accent: "216 26% 20%", accentFg: "204 64% 78%",
+      border: "218 18% 25%", secondary: "220 20% 17%",
+      heroFrom: "hsl(220, 32%, 9%)", heroMid: "hsl(218, 28%, 12%)", heroTo: "hsl(214, 28%, 10%)",
+    }),
+  },
+  {
+    id: "atelier",
+    name: "Atelier Editorial",
+    description: "Warm gallery parchment, espresso ink, copper rules and magazine layout rhythm",
+    icon: "📰",
+    kind: "experience",
+    atmosphere: "none",
+    decorations: [],
+    defaultLoader: "silkspin",
+    uiStyle: "atelier",
+    mood: "Warm Editorial",
+    layoutSummary: "Magazine grid, double rules and gallery spacing",
+    motionLevel: "Refined",
+    defaultHomePreset: "magazine",
+    defaultHeaderScene: "rainglass",
+    light: palette({
+      primary: "22 26% 18%", primaryFg: "38 42% 97%",
+      gold: "18 58% 42%", goldFg: "38 45% 98%",
+      bg: "34 24% 87%", fg: "24 30% 12%", card: "38 42% 98%",
+      muted: "34 18% 81%", mutedFg: "24 16% 36%",
+      accent: "26 32% 89%", accentFg: "22 34% 18%",
+      border: "32 18% 70%", secondary: "36 28% 93%",
+      heroFrom: "hsl(22, 28%, 15%)", heroMid: "hsl(20, 24%, 19%)", heroTo: "hsl(16, 30%, 16%)",
+    }),
+    dark: palette({
+      primary: "26 52% 62%", primaryFg: "24 30% 10%",
+      gold: "22 64% 56%", goldFg: "24 30% 10%",
+      bg: "24 22% 9%", fg: "38 30% 94%", card: "24 18% 14%",
+      muted: "24 15% 19%", mutedFg: "32 14% 68%",
+      accent: "22 24% 20%", accentFg: "26 58% 76%",
+      border: "24 16% 26%", secondary: "24 16% 17%",
+      heroFrom: "hsl(22, 24%, 10%)", heroMid: "hsl(20, 22%, 13%)", heroTo: "hsl(16, 26%, 10%)",
+    }),
+  },
+  {
+    id: "obsidian",
+    name: "Obsidian Glass",
+    description: "Frosted smoked glass panels, emerald accents and a floating navigation dock",
+    icon: "💎",
+    kind: "experience",
+    atmosphere: "stars",
+    decorations: [],
+    defaultLoader: "orbit",
+    uiStyle: "obsidian",
+    mood: "Sleek Tech",
+    layoutSummary: "Bento glass panels, aurora bar and floating dock",
+    motionLevel: "Ambient",
+    defaultHomePreset: "bento",
+    defaultHeaderScene: "aurora",
+    light: palette({
+      primary: "168 62% 27%", primaryFg: "168 30% 98%",
+      gold: "194 66% 42%", goldFg: "0 0% 100%",
+      bg: "220 22% 87%", fg: "222 36% 12%", card: "216 32% 98%",
+      muted: "220 18% 81%", mutedFg: "220 16% 35%",
+      accent: "172 34% 89%", accentFg: "168 62% 22%",
+      border: "218 20% 72%", secondary: "218 24% 93%",
+      heroFrom: "hsl(222, 34%, 11%)", heroMid: "hsl(198, 42%, 15%)", heroTo: "hsl(172, 46%, 14%)",
+    }),
+    dark: palette({
+      primary: "168 70% 48%", primaryFg: "222 40% 8%",
+      gold: "194 74% 58%", goldFg: "222 40% 8%",
+      bg: "224 34% 7%", fg: "210 28% 95%", card: "222 28% 13%",
+      muted: "222 22% 18%", mutedFg: "214 16% 68%",
+      accent: "176 32% 18%", accentFg: "168 70% 74%",
+      border: "220 22% 24%", secondary: "222 24% 16%",
+      heroFrom: "hsl(224, 38%, 8%)", heroMid: "hsl(200, 44%, 12%)", heroTo: "hsl(172, 46%, 11%)",
+    }),
+  },
+  {
+    id: "pop_press",
+    name: "Pop Press",
+    description: "Bold print poster framing, crisp ink offset shadows and tactile press bounce",
+    icon: "🎨",
+    kind: "experience",
+    atmosphere: "none",
+    decorations: [],
+    defaultLoader: "bees",
+    uiStyle: "pop_press",
+    mood: "Playful Print",
+    layoutSummary: "Mosaic tiles, offset shadows and crisp ink borders",
+    motionLevel: "Lively",
+    defaultHomePreset: "mosaic",
+    defaultHeaderScene: "silk",
+    light: palette({
+      primary: "226 68% 36%", primaryFg: "0 0% 100%",
+      gold: "38 88% 48%", goldFg: "28 45% 12%",
+      bg: "44 42% 89%", fg: "228 44% 13%", card: "46 60% 99%",
+      muted: "42 28% 82%", mutedFg: "228 22% 34%",
+      accent: "38 68% 88%", accentFg: "226 68% 28%",
+      border: "228 38% 26%", secondary: "44 45% 94%",
+      heroFrom: "hsl(226, 68%, 26%)", heroMid: "hsl(232, 62%, 30%)", heroTo: "hsl(218, 66%, 24%)",
+    }),
+    dark: palette({
+      primary: "222 82% 62%", primaryFg: "228 45% 9%",
+      gold: "42 94% 58%", goldFg: "28 45% 10%",
+      bg: "228 34% 9%", fg: "44 40% 95%", card: "228 28% 15%",
+      muted: "228 22% 20%", mutedFg: "44 18% 70%",
+      accent: "228 30% 22%", accentFg: "42 94% 72%",
+      border: "42 62% 52%", secondary: "228 24% 18%",
+      heroFrom: "hsl(228, 46%, 14%)", heroMid: "hsl(236, 44%, 18%)", heroTo: "hsl(220, 48%, 13%)",
+    }),
+  },
+  {
+    id: "aurora_play",
+    name: "Aurora Play",
+    description: "Drifting twilight ribbons, floating geometric accents and playful spring motion",
+    icon: "🚀",
+    kind: "experience",
+    atmosphere: "celestial",
+    decorations: [],
+    defaultLoader: "aurora",
+    uiStyle: "aurora_play",
+    mood: "Fun & Animated",
+    layoutSummary: "Orbit layout, animated ribbons and spring dock",
+    motionLevel: "Animated",
+    defaultHomePreset: "orbit",
+    defaultHeaderScene: "galaxy",
+    light: palette({
+      primary: "258 58% 40%", primaryFg: "0 0% 100%",
+      gold: "338 68% 48%", goldFg: "0 0% 100%",
+      bg: "252 30% 89%", fg: "256 38% 14%", card: "252 45% 99%",
+      muted: "252 22% 83%", mutedFg: "256 18% 36%",
+      accent: "268 42% 91%", accentFg: "258 58% 34%",
+      border: "256 26% 74%", secondary: "254 34% 94%",
+      heroFrom: "hsl(258, 62%, 24%)", heroMid: "hsl(284, 52%, 26%)", heroTo: "hsl(214, 62%, 24%)",
+    }),
+    dark: palette({
+      primary: "264 78% 68%", primaryFg: "256 42% 9%",
+      gold: "338 82% 64%", goldFg: "256 42% 9%",
+      bg: "256 38% 8%", fg: "252 30% 96%", card: "256 30% 14%",
+      muted: "256 24% 19%", mutedFg: "254 18% 72%",
+      accent: "268 32% 21%", accentFg: "338 82% 78%",
+      border: "262 28% 28%", secondary: "256 26% 17%",
+      heroFrom: "hsl(258, 56%, 12%)", heroMid: "hsl(286, 48%, 15%)", heroTo: "hsl(214, 54%, 13%)",
+    }),
+  },
 ];
 
 export type LoaderMotion = "pair" | "trail" | "orbit" | "bloom" | "constellation" | "ripple" | "silkspin" | "aurora";
@@ -428,6 +616,7 @@ export function applyThemeVars(theme: AppTheme, customPrimary?: Hsl, customAccen
     vars["gradient-accent"] = `linear-gradient(135deg, hsl(${customPrimary}), hsl(${customAccent}))`;
   }
   root.setAttribute("data-theme", theme.id);
+  root.setAttribute("data-ui-style", theme.uiStyle ?? "classic");
   (Object.entries(vars) as [keyof ThemeVars, string][]).forEach(([key, value]) => {
     root.style.setProperty(`--${key}`, value);
   });
@@ -439,6 +628,7 @@ export function clearThemeVars() {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.removeAttribute("data-theme");
+  root.removeAttribute("data-ui-style");
   const keys: (keyof ThemeVars)[] = [
     "background", "foreground", "card", "card-foreground", "popover", "popover-foreground",
     "primary", "primary-foreground", "secondary", "secondary-foreground",

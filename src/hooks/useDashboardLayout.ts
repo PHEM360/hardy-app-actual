@@ -56,7 +56,7 @@ export const WIDGET_LABELS: Record<WidgetType, string> = {
   tasks:         "Tasks",
   calendar_mini: "Calendar",
   finance:       "Finance",
-  households:    "Households",
+  households:    "Household Bills",
   pets:          "Pets",
   tattersalls:   "Flats",
   companies:     "Companies",
@@ -211,6 +211,8 @@ export function useDashboardLayout() {
           dashboardLayout: { layout: data.layout, layoutVersion: data.layoutVersion ?? 0 },
         }, { merge: true }).catch(() => {});
       }).catch(() => {});
+    }, () => {
+      setLayout(DEFAULT_LAYOUT);
     });
     return unsub;
   }, [dataUid]);

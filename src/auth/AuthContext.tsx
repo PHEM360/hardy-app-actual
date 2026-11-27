@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import type { User } from "firebase/auth";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
+import { clearVaultSession } from "@/lib/vaultSession";
 
 const SUPERADMIN_EMAILS = new Set(["chris.hardy.07@googlemail.com"]);
 const VIEW_AS_STORAGE_KEY = "family-vault-view-as";
@@ -68,6 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         setViewAs(null);
         persistViewAs(null);
+        void clearVaultSession();
         return;
       }
 

@@ -76,20 +76,20 @@ export function useMail(scopeUserId?: string | null) {
     setLoading(true);
     const unsubAccounts = onSnapshot(collection(db, "mail", uid, "accounts"), (snap) => {
       setAccounts(snap.docs.map((item) => accountFromDoc(item.id, item.data())));
-    });
+    }, () => {});
     const unsubMessages = onSnapshot(collection(db, "mail", uid, "messages"), (snap) => {
       const rows = snap.docs.map((item) => messageFromDoc(item.id, item.data()));
       rows.sort((a, b) => Date.parse(b.date || "") - Date.parse(a.date || ""));
       setMessages(rows);
       setLoading(false);
-    });
+    }, () => setLoading(false));
     const unsubSettings = onSnapshot(doc(db, "mail", uid, "settings", "ai"), (snap) => {
       const data = snap.data() || {};
       setSettings({
         instructions: asString(data.instructions) || DEFAULT_MAIL_INSTRUCTIONS,
         autoClassify: data.autoClassify !== false,
       });
-    });
+    }, () => {});
     const unsubAi = onSnapshot(doc(db, "mail", uid, "settings", "aiLast"), (snap) => {
       const data = snap.data();
       if (!data) {
@@ -102,7 +102,7 @@ export function useMail(scopeUserId?: string | null) {
         actions: Array.isArray(data.actions) ? data.actions : [],
         ranAt: asString(data.ranAt),
       });
-    });
+    }, () => {});
     return () => {
       unsubAccounts();
       unsubMessages();

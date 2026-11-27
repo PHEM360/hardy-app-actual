@@ -28,10 +28,17 @@ export function usePetDocuments() {
       collection(db, "petDocuments", dataUid, "docs"),
       orderBy("uploadedAt", "desc"),
     );
-    const unsub = onSnapshot(q, (snap) => {
-      setDocuments(snap.docs.map((d) => ({ id: d.id, ...d.data() } as PetDocument)));
-      setLoading(false);
-    });
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setDocuments(snap.docs.map((d) => ({ id: d.id, ...d.data() } as PetDocument)));
+        setLoading(false);
+      },
+      () => {
+        setDocuments([]);
+        setLoading(false);
+      },
+    );
     return unsub;
   }, [dataUid]);
 

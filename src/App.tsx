@@ -13,6 +13,7 @@ import Admin from "@/pages/Admin";
 import HouseholdFinance from "@/pages/HouseholdFinance";
 import Inheritance from "@/pages/Inheritance";
 import Households from "@/pages/Households";
+import HouseholdDocuments from "@/pages/HouseholdDocuments";
 import WeightTracker from "@/pages/WeightTracker";
 import Health from "@/pages/Health";
 import Tattersalls from "@/pages/Tattersalls";
@@ -171,6 +172,7 @@ const App = () => (
                 </RequireFeature>
               }
             />
+            <Route path="/household-documents" element={<HouseholdDocuments />} />
             <Route path="/freezer" element={<Freezer />} />
             <Route
               path="/weight"
@@ -259,6 +261,7 @@ const App = () => (
             <Route path="/notification-settings" element={<NotificationSettings />} />
             <Route path="/themes" element={<Themes />} />
             <Route path="/login-details" element={<LogInDetails />} />
+            <Route path="/secure-files" element={<LogInDetails />} />
             <Route path="/qr-codes" element={<QRCodes />} />
             <Route path="/remote-displays" element={<RemoteDisplays />} />
             <Route path="/connected-devices" element={<ConnectedDevices />} />

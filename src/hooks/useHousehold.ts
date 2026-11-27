@@ -43,6 +43,9 @@ export function useHouseholdItems() {
         snap.docs.map((d) => ({ id: d.id, ...(d.data() as HouseholdItem) }))
       );
       setLoading(false);
+    }, () => {
+      setItems([]);
+      setLoading(false);
     });
     return unsub;
   }, [activeHouseholdId]);
@@ -110,6 +113,9 @@ export function useHouseholdSettings() {
         setSettings(DEFAULT_HOUSEHOLD_SETTINGS);
       }
       setLoading(false);
+    }, () => {
+      setSettings(DEFAULT_HOUSEHOLD_SETTINGS);
+      setLoading(false);
     });
     return unsub;
   }, [activeHouseholdId]);
@@ -148,6 +154,9 @@ export function useHouseholdDocuments() {
       setDocuments(
         snap.docs.map((d) => ({ id: d.id, ...(d.data() as HouseholdDocument) }))
       );
+      setLoading(false);
+    }, () => {
+      setDocuments([]);
       setLoading(false);
     });
     return unsub;
@@ -205,6 +214,9 @@ export function useHouseholdNotes() {
         return bTime - aTime;
       });
       setNotes(next);
+      setLoading(false);
+    }, () => {
+      setNotes([]);
       setLoading(false);
     });
     return unsub;

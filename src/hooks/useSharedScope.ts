@@ -14,7 +14,7 @@ export const PAGE_NOUNS: Record<string, string> = {
   qrcodes: "QR Codes",
   pets: "Pets",
   companies: "Companies",
-  login_details: "Log Ins",
+  login_details: "Secure Files",
   annual_leave: "Annual Leave",
   holidays: "Holidays",
   ai_analysis: "AI Analysis",

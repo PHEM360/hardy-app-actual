@@ -98,7 +98,7 @@ export function useNotes(scopeUserId?: string) {
     if (!uid) return;
     const unsub = onSnapshot(collection(db, "hubNotes", uid, "folders"), (snap) => {
       setFolders(snap.docs.map((d) => mapFolder(d.id, uid, d.data() as Record<string, unknown>)));
-    });
+    }, () => setFolders([]));
     return unsub;
   }, [uid]);
 
@@ -115,7 +115,7 @@ export function useNotes(scopeUserId?: string) {
     if (!uid) return;
     const unsub = onSnapshot(doc(db, "hubNotes", uid, "settings", "prefs"), (snap) => {
       if (snap.exists()) setPrefs({ ...DEFAULT_NOTES_PREFS, ...(snap.data() as NotesPrefs) });
-    });
+    }, () => {});
     return unsub;
   }, [uid]);
 
@@ -126,7 +126,7 @@ export function useNotes(scopeUserId?: string) {
     }
     const unsub = onSnapshot(doc(db, "hubNotes", uid, "settings", "vault"), (snap) => {
       setVaultSettings(snap.exists() ? (snap.data() as NotesVaultSettings) : null);
-    });
+    }, () => setVaultSettings(null));
     return unsub;
   }, [uid, dataUid]);
 
@@ -136,10 +136,10 @@ export function useNotes(scopeUserId?: string) {
     const outgoing = query(collection(db, "noteGrants"), where("ownerId", "==", dataUid));
     const unsubIn = onSnapshot(incoming, (snap) => {
       setGrants(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NoteGrant, "id">) })));
-    });
+    }, () => setGrants([]));
     const unsubOut = onSnapshot(outgoing, (snap) => {
       setOutgoingGrants(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NoteGrant, "id">) })));
-    });
+    }, () => setOutgoingGrants([]));
     return () => {
       unsubIn();
       unsubOut();
@@ -185,7 +185,7 @@ export function useNotes(scopeUserId?: string) {
     setVaultSubscribed(true);
     const unsub = onSnapshot(collection(db, "hubNotes", uid, "vault"), (snap) => {
       setVaultNotes(snap.docs.map((d) => mapNote(d.id, uid, { ...d.data(), vault: true })));
-    });
+    }, () => setVaultNotes([]));
     return unsub;
   }, [uid, dataUid]);
 

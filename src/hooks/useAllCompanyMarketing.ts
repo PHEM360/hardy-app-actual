@@ -45,7 +45,7 @@ export function useAllCompanyMarketing() {
               : DEFAULT_MARKETING_PROFILE,
           },
         }));
-      }),
+      }, () => {}),
       onSnapshot(doc(db, "companies", company.id, "marketing", "plan"), (snap) => {
         setBundles((current) => ({
           ...current,
@@ -54,7 +54,7 @@ export function useAllCompanyMarketing() {
             plan: snap.exists() ? snap.data() as MarketingPlan : null,
           },
         }));
-      }),
+      }, () => {}),
       onSnapshot(doc(db, "companies", company.id, "marketing", "analysis"), (snap) => {
         setBundles((current) => ({
           ...current,
@@ -63,7 +63,7 @@ export function useAllCompanyMarketing() {
             analysis: snap.exists() ? snap.data() as MarketingAnalysis : null,
           },
         }));
-      }),
+      }, () => {}),
       onSnapshot(
         query(collection(db, "companies", company.id, "content"), orderBy("scheduledFor", "asc")),
         (snap) => {
@@ -98,7 +98,7 @@ export function useAllCompanyMarketing() {
             connections: snap.docs.map((item) => ({ id: item.id, ...item.data() } as MarketingPlatformConnection)),
           },
         }));
-      }),
+      }, () => {}),
       onSnapshot(
         query(collection(db, "companies", company.id, "marketingAudits"), orderBy("createdAt", "desc")),
         (snap) => {

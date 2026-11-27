@@ -185,7 +185,7 @@ const Login = () => {
             {/* Central logo animation */}
             <motion.div
               initial={{ scale: 0, rotate: -20 }}
-              animate={{ scale: [0, 1.3, 1], rotate: [0, 10, 0] }}
+              animate={{ scale: 1, rotate: 0 }}
               transition={{ type: "spring", stiffness: 200, damping: 12, delay: 0.3 }}
               className="relative z-10"
             >

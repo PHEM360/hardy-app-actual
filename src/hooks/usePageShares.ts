@@ -68,22 +68,38 @@ export function usePageShares(page: string) {
       where("ownerId", "==", dataUid),
       where("page", "==", page)
     );
-    const unsubMine = onSnapshot(mineQ, (snap) => {
-      setMine(snap.docs.map(toShare));
-      mineLoaded = true;
-      checkLoaded();
-    });
+    const unsubMine = onSnapshot(
+      mineQ,
+      (snap) => {
+        setMine(snap.docs.map(toShare));
+        mineLoaded = true;
+        checkLoaded();
+      },
+      () => {
+        setMine([]);
+        mineLoaded = true;
+        checkLoaded();
+      },
+    );
 
     const sharedQ = query(
       collection(db, "pageShares"),
       where("targetUid", "==", dataUid),
       where("page", "==", page)
     );
-    const unsubShared = onSnapshot(sharedQ, (snap) => {
-      setSharedWithMe(snap.docs.map(toShare));
-      sharedLoaded = true;
-      checkLoaded();
-    });
+    const unsubShared = onSnapshot(
+      sharedQ,
+      (snap) => {
+        setSharedWithMe(snap.docs.map(toShare));
+        sharedLoaded = true;
+        checkLoaded();
+      },
+      () => {
+        setSharedWithMe([]);
+        sharedLoaded = true;
+        checkLoaded();
+      },
+    );
 
     return () => {
       unsubMine();

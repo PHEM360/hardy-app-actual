@@ -5,10 +5,10 @@ import {
   deleteDoc,
   doc,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   updateDoc,
+  where,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/auth/AuthContext";
@@ -23,21 +23,49 @@ function payload(setup: Partial<BusinessSetup>) {
   return rest;
 }
 
+function createdAtMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === "number") return value;
+  if (typeof value === "string") {
+    const t = Date.parse(value);
+    return Number.isFinite(t) ? t : 0;
+  }
+  const ts = value as { toMillis?: () => number; seconds?: number };
+  if (typeof ts.toMillis === "function") return ts.toMillis();
+  if (typeof ts.seconds === "number") return ts.seconds * 1000;
+  return 0;
+}
+
 export function useBusinessSetups() {
   const [setups, setSetups] = useState<BusinessSetup[]>([]);
   const [loading, setLoading] = useState(true);
   const { dataUid } = useAuth();
 
   useEffect(() => {
-    if (!dataUid) return;
-    const q = query(collection(db, "businessSetups"), orderBy("createdAt", "desc"));
-    const unsub = onSnapshot(q, (snap) => {
-      const next = snap.docs
-        .map((d) => mergeBusinessSetup({ id: d.id, ...d.data() }))
-        .filter((s) => s.ownerId === dataUid);
-      setSetups(next);
+    if (!dataUid) {
+      setSetups([]);
       setLoading(false);
-    });
+      return;
+    }
+    const q = query(collection(db, "businessSetups"), where("ownerId", "==", dataUid));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const next = snap.docs
+          .map((d) => ({
+            setup: mergeBusinessSetup({ id: d.id, ...d.data() }),
+            ts: createdAtMs(d.data().createdAt),
+          }))
+          .sort((a, b) => b.ts - a.ts)
+          .map((entry) => entry.setup);
+        setSetups(next);
+        setLoading(false);
+      },
+      () => {
+        setSetups([]);
+        setLoading(false);
+      },
+    );
     return unsub;
   }, [dataUid]);
 

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import FeaturePageShell from "@/components/layout/FeaturePageShell";
-import { Palette, Check, PanelTop, Sun, Loader2, CalendarDays, LayoutGrid } from "lucide-react";
+import { Palette, Check, PanelTop, Sun, Loader2, CalendarDays, LayoutGrid, Sparkles } from "lucide-react";
 import { motion } from "framer-motion";
-import { APP_THEMES, LOADER_PRESETS, hexToHsl, hslToHex } from "@/lib/appThemes";
+import { toast } from "sonner";
+import { APP_THEMES, LOADER_PRESETS, hexToHsl, hslToHex, type AppTheme } from "@/lib/appThemes";
 import { HEADER_COLOR_PRESETS } from "@/lib/chromeScenes";
 import { HOME_TILE_PRESETS } from "@/lib/homeLayout";
 import { useHomeTilesLayout } from "@/hooks/useHomeTilesLayout";
@@ -27,6 +28,213 @@ const SECTIONS: { id: SectionId; label: string; icon: typeof Palette }[] = [
   { id: "home", label: "Home tiles", icon: LayoutGrid },
   { id: "today", label: "Today", icon: CalendarDays },
 ];
+
+function ThemeExperiencePreview({ theme }: { theme: AppTheme }) {
+  const style = theme.uiStyle ?? "classic";
+  const primary = `hsl(${theme.light.primary})`;
+  const gold = `hsl(${theme.light.gold})`;
+  const bg = `hsl(${theme.light.background})`;
+  const card = `hsl(${theme.light.card})`;
+  const fg = `hsl(${theme.light.foreground})`;
+  const floatingDock = style === "obsidian" || style === "aurora_play";
+
+  return (
+    <div
+      aria-hidden="true"
+      className="relative mt-3 overflow-hidden rounded-lg border border-foreground/20"
+      style={{ background: bg }}
+    >
+      {/* Subtle pattern layer matching the real theme */}
+      {style === "nordic" && (
+        <div
+          className="pointer-events-none absolute inset-0 opacity-60"
+          style={{
+            backgroundImage:
+              "linear-gradient(to right, rgba(30,45,70,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(30,45,70,0.06) 1px, transparent 1px)",
+            backgroundSize: "14px 14px",
+          }}
+        />
+      )}
+      {style === "pop_press" && (
+        <div
+          className="pointer-events-none absolute inset-0 opacity-50"
+          style={{
+            backgroundImage: `radial-gradient(${primary} 0.9px, transparent 0.9px)`,
+            backgroundSize: "9px 9px",
+          }}
+        />
+      )}
+      {style === "aurora_play" && (
+        <div
+          className="theme-aurora-banner-sheen pointer-events-none absolute inset-0 opacity-45"
+          style={{
+            background: "linear-gradient(120deg, rgba(168,85,247,0.35), rgba(45,212,191,0.28), rgba(236,72,153,0.35))",
+          }}
+        />
+      )}
+
+      {/* Mini TopBar */}
+      <div
+        className="relative flex h-5 items-center justify-between px-2"
+        style={{
+          background: theme.light["chrome-header"],
+          borderBottom:
+            style === "atelier"
+              ? `2px double ${gold}`
+              : style === "pop_press" || style === "nordic"
+                ? `2px solid ${gold}`
+                : "1px solid rgba(255,255,255,0.18)",
+        }}
+      >
+        <div className="flex items-center gap-1">
+          <span className="h-2.5 w-2.5 rounded-full" style={{ background: gold }} />
+          <span className="h-1.5 w-10 rounded-[2px] bg-white/85" />
+        </div>
+        <div className="flex items-center gap-1">
+          <span className="h-1.5 w-5 rounded-[2px] bg-white/60" />
+          <span className="h-2 w-2 rounded-[2px] bg-white/50" />
+        </div>
+      </div>
+
+      {/* Mini Body reflecting layout & card style */}
+      <div className="relative space-y-1.5 p-2">
+        {/* Mini Page Header */}
+        <div
+          className="flex items-center gap-1.5 px-2 py-1.5"
+          style={{
+            background: style === "aurora_play" ? theme.light["chrome-header"] : card,
+            border:
+              style === "pop_press"
+                ? `1.5px solid ${fg}`
+                : style === "atelier"
+                  ? `2px double ${fg}`
+                  : style === "nordic"
+                    ? `1px solid rgba(30,45,70,0.16)`
+                    : `1px solid rgba(15,23,42,0.14)`,
+            borderLeft: style === "nordic" ? `3px solid ${primary}` : undefined,
+            borderRadius: style === "aurora_play" ? "6px" : "4px",
+            boxShadow: style === "pop_press" ? `2px 2px 0 ${fg}` : undefined,
+          }}
+        >
+          <span
+            className="h-3.5 w-3.5 shrink-0 rounded-[3px]"
+            style={{ background: style === "pop_press" ? gold : primary }}
+          />
+          <div className="min-w-0 flex-1 space-y-1">
+            <span
+              className="block h-1.5 w-16 rounded-[2px]"
+              style={{ background: style === "aurora_play" ? "#fff" : fg, opacity: 0.85 }}
+            />
+            <span
+              className="block h-1 w-24 rounded-[2px]"
+              style={{ background: style === "aurora_play" ? "rgba(255,255,255,0.65)" : fg, opacity: 0.35 }}
+            />
+          </div>
+        </div>
+
+        {/* Mini Tile Grid */}
+        {style === "nordic" && (
+          <div className="grid grid-cols-4 gap-1">
+            {[primary, gold, primary, gold].map((c, idx) => (
+              <div key={idx} className="flex flex-col items-center gap-1 rounded-[3px] border border-slate-900/12 bg-white py-1.5">
+                <span className="h-2.5 w-2.5 rounded-[2px]" style={{ background: c }} />
+                <span className="h-1 w-5 rounded-[1px] bg-slate-800/45" />
+              </div>
+            ))}
+          </div>
+        )}
+        {style === "atelier" && (
+          <div className="grid grid-cols-3 gap-1.5">
+            <div className="col-span-2 flex flex-col justify-end rounded-[5px] p-1.5 text-white" style={{ background: primary, minHeight: "34px" }}>
+              <span className="h-1.5 w-12 rounded-[1px] bg-white/90" />
+              <span className="mt-1 h-1 w-8 rounded-[1px]" style={{ background: gold }} />
+            </div>
+            <div className="space-y-1">
+              <div className="h-3.5 rounded-[3px] border border-stone-900/20" style={{ background: card }} />
+              <div className="h-3.5 rounded-[3px] border border-stone-900/20" style={{ background: card }} />
+            </div>
+          </div>
+        )}
+        {style === "obsidian" && (
+          <div className="grid grid-cols-3 gap-1.5">
+            <div
+              className="col-span-2 rounded-md border border-emerald-400/40 p-1.5"
+              style={{ background: "rgba(14,23,36,0.88)", minHeight: "34px" }}
+            >
+              <span className="block h-1.5 w-10 rounded-[2px] bg-emerald-300/90" />
+              <span className="mt-1.5 block h-1 w-16 rounded-[2px] bg-white/45" />
+            </div>
+            <div
+              className="rounded-md border border-cyan-300/35 p-1.5"
+              style={{ background: "rgba(18,32,46,0.82)" }}
+            >
+              <span className="block h-3 w-3 rounded-[3px]" style={{ background: gold }} />
+            </div>
+          </div>
+        )}
+        {style === "pop_press" && (
+          <div className="grid grid-cols-3 gap-1.5">
+            {[primary, gold, card].map((fill, idx) => (
+              <div
+                key={idx}
+                className="flex h-8 items-center justify-center rounded-[4px]"
+                style={{
+                  background: fill,
+                  border: `1.5px solid ${fg}`,
+                  boxShadow: `2px 2px 0 ${fg}`,
+                }}
+              >
+                <span
+                  className="h-1.5 w-7 rounded-[1px]"
+                  style={{ background: idx === 0 ? "#fff" : fg, opacity: 0.85 }}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+        {style === "aurora_play" && (
+          <div className="grid grid-cols-3 gap-1.5">
+            {[
+              "linear-gradient(135deg, #6d28d9, #db2777)",
+              "linear-gradient(135deg, #0d9488, #2563eb)",
+              "linear-gradient(135deg, #d97706, #e11d48)",
+            ].map((grad, idx) => (
+              <div
+                key={idx}
+                className="flex h-8 flex-col items-center justify-center gap-1 rounded-md border border-white/25"
+                style={{ background: grad }}
+              >
+                <span className="h-2.5 w-2.5 rounded-[3px] bg-white/85" />
+                <span className="h-1 w-6 rounded-[1px] bg-white/75" />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Mini BottomNav (docked vs floating dock) */}
+      <div className={floatingDock ? "px-2 pb-1.5 pt-0.5" : ""}>
+        <div
+          className={`flex h-4 items-center justify-around px-2 ${floatingDock ? "rounded-md border border-white/25" : ""}`}
+          style={{
+            background: theme.light["chrome-nav"],
+            borderTop: !floatingDock ? `1.5px solid ${gold}` : undefined,
+          }}
+        >
+          {[0, 1, 2, 3].map((idx) => (
+            <span
+              key={idx}
+              className="h-2 w-4 rounded-[2px]"
+              style={{
+                background: idx === 0 ? gold : "rgba(255,255,255,0.45)",
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function PhotoField({
   value,
@@ -86,16 +294,25 @@ const Themes = () => {
 
   const photos = usePhotos();
   const pictureMode = normalizeHeaderPictureMode(headerPictureMode, !!headerPhotoUrl);
+  const experiences = APP_THEMES.filter((t) => t.kind === "experience");
   const lifestyle = APP_THEMES.filter((t) => t.kind === "lifestyle");
   const colours = APP_THEMES.filter((t) => t.kind === "colour");
   const primaryHex = hslToHex(customPrimary || theme.light.primary);
   const accentHex = hslToHex(customAccent || theme.light.gold);
 
+  const selectExperienceTheme = (selected: AppTheme) => {
+    setThemeId(selected.id);
+    if (selected.defaultHomePreset) {
+      void setHomePreset(selected.defaultHomePreset);
+    }
+    toast.success(`${selected.name} applied with its matching layout and UI style`);
+  };
+
   return (
-    <FeaturePageShell title="Display / Themes" subtitle="Colours, header, loading icons and Today" icon={<Palette className="w-5 h-5" />}>
+    <FeaturePageShell title="Display / Themes" subtitle="Colours, layouts, header, loading icons and Today" icon={<Palette className="w-5 h-5" />}>
       <div className="flex min-w-0 gap-3 lg:gap-4">
         <aside className="w-[3.5rem] shrink-0 sm:w-[10.75rem]">
-          <nav aria-label="Display sections" className="sticky top-2 space-y-1 rounded-2xl border border-border/50 bg-card p-1.5 shadow-card">
+          <nav aria-label="Display sections" className="sticky top-2 space-y-1 rounded-2xl border border-foreground/20 bg-card p-1.5 shadow-card">
             {SECTIONS.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -106,11 +323,11 @@ const Themes = () => {
                   onClick={() => setSection(item.id)}
                   aria-label={item.label}
                   aria-current={active ? "page" : undefined}
-                  className={`flex w-full items-center gap-2 rounded-xl border px-1.5 py-2 text-left transition sm:px-2 ${
-                    active ? "border-primary/45 bg-primary/10 text-foreground" : "border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                  className={`flex min-h-[42px] w-full items-center gap-2 rounded-lg border px-1.5 py-2 text-left transition sm:px-2 ${
+                    active ? "border-primary bg-primary text-primary-foreground btn-edge" : "border-transparent text-foreground/80 hover:bg-muted"
                   }`}
                 >
-                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${active ? "bg-gradient-primary text-primary-foreground" : "bg-muted"}`}>
+                  <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${active ? "bg-black/20 text-primary-foreground" : "bg-muted text-foreground"}`}>
                     <Icon className="h-4 w-4" />
                   </span>
                   <span className="hidden min-w-0 text-xs font-semibold sm:block">{item.label}</span>
@@ -123,22 +340,107 @@ const Themes = () => {
         <div className="min-w-0 flex-1">
           {section === "themes" && (
             <>
-              <p className="text-xs text-muted-foreground mb-5 px-1">
-                Themes change the app colours and decorations. Header, greeting and loading icons have their own sections.
-              </p>
-              <h2 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">Lifestyle</h2>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+                <div>
+                  <h2 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-foreground">
+                    <Sparkles className="h-3.5 w-3.5 text-gold" />
+                    Full Experience Themes
+                  </h2>
+                  <p className="mt-0.5 text-xs text-foreground/75">
+                    Each theme transforms the layout, navigation bar, page headers, cards, colours and motion from modern professional to fun and animated.
+                  </p>
+                </div>
+              </div>
+
+              <div className="mb-7 space-y-3.5">
+                {experiences.map((t, i) => {
+                  const isActive = themeId === t.id;
+                  return (
+                    <motion.button
+                      key={t.id}
+                      type="button"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.04 * i }}
+                      onClick={() => selectExperienceTheme(t)}
+                      className={`w-full rounded-xl border p-4 text-left transition-colors ${
+                        isActive
+                          ? "border-primary bg-card shadow-card ring-2 ring-primary/35"
+                          : "border-foreground/20 bg-card shadow-card hover:border-primary/60"
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <span
+                          className="btn-edge flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-xl"
+                          style={{ background: `hsl(${t.light.primary})`, color: "#fff" }}
+                        >
+                          {t.icon}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-display text-base font-semibold text-card-foreground">{t.name}</p>
+                            {t.mood && (
+                              <span
+                                className="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em]"
+                                style={{
+                                  background: `hsl(${t.light.primary})`,
+                                  color: `hsl(${t.light["primary-foreground"]})`,
+                                }}
+                              >
+                                {t.mood}
+                              </span>
+                            )}
+                            {t.motionLevel && (
+                              <span
+                                className="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em]"
+                                style={{
+                                  background: `hsl(${t.light.gold})`,
+                                  color: `hsl(${t.light["gold-foreground"]})`,
+                                }}
+                              >
+                                {t.motionLevel}
+                              </span>
+                            )}
+                            {isActive && (
+                              <span className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-primary-foreground">
+                                <Check className="h-3 w-3" /> Active
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 text-xs text-foreground/75">{t.description}</p>
+                          {t.layoutSummary && (
+                            <p className="mt-1 text-[11px] font-semibold text-primary">{t.layoutSummary}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <ThemeExperiencePreview theme={t} />
+
+                      <div className="mt-3 flex gap-1.5">
+                        <div className="h-4 flex-1 rounded-md" style={{ backgroundColor: `hsl(${t.light.primary})` }} />
+                        <div className="h-4 flex-1 rounded-md" style={{ backgroundColor: `hsl(${t.light.gold})` }} />
+                        <div className="h-4 flex-1 rounded-md border border-foreground/20" style={{ backgroundColor: `hsl(${t.light.background})` }} />
+                        <div className="h-4 flex-1 rounded-md border border-foreground/20" style={{ backgroundColor: `hsl(${t.dark.background})` }} />
+                      </div>
+                    </motion.button>
+                  );
+                })}
+              </div>
+
+              <h2 className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/75 mb-2">Lifestyle</h2>
               <div className="space-y-3 mb-6">
                 {lifestyle.map((t, i) => {
                   const isActive = themeId === t.id;
                   return (
                     <motion.button
                       key={t.id}
+                      type="button"
                       initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: 0.04 * i }}
                       onClick={() => setThemeId(t.id)}
-                      className={`w-full p-4 rounded-xl border text-left transition-all active:scale-[0.98] ${
-                        isActive ? "border-primary shadow-card bg-card" : "border-border/50 bg-card/50 hover:bg-card"
+                      className={`w-full p-4 rounded-xl border text-left transition-all ${
+                        isActive ? "border-primary shadow-card bg-card ring-2 ring-primary/30" : "border-foreground/20 bg-card shadow-card hover:border-primary/50"
                       }`}
                     >
                       <div className="flex items-center gap-3">
@@ -147,7 +449,7 @@ const Themes = () => {
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-semibold text-card-foreground">{t.name}</p>
                             {isActive && (
-                              <span className="flex items-center gap-0.5 text-[10px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-md">
+                              <span className="flex items-center gap-0.5 text-[10px] font-bold text-primary-foreground bg-primary px-2 py-0.5 rounded-md">
                                 <Check className="w-3 h-3" /> Active
                               </span>
                             )}
@@ -165,16 +467,17 @@ const Themes = () => {
                 })}
               </div>
 
-              <h2 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">Colours</h2>
+              <h2 className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/75 mb-2">Colours</h2>
               <div className="grid grid-cols-2 gap-2 mb-6">
                 {colours.map((t) => {
                   const isActive = themeId === t.id;
                   return (
                     <button
                       key={t.id}
+                      type="button"
                       onClick={() => setThemeId(t.id)}
                       className={`p-3 rounded-xl border text-left transition-all ${
-                        isActive ? "border-primary shadow-card bg-card" : "border-border/50 bg-card/50 hover:bg-card"
+                        isActive ? "border-primary shadow-card bg-card ring-2 ring-primary/30" : "border-foreground/20 bg-card shadow-card hover:border-primary/50"
                       }`}
                     >
                       <div className="flex items-center gap-2 mb-2">

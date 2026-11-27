@@ -81,7 +81,7 @@ export function useQRCodes(scopeUserId?: string) {
     const unsub = onSnapshot(q, (snap) => {
       setQrCodes(snap.docs.map((d) => ({ id: d.id, ...d.data() } as QRCodeItem)));
       setLoading(false);
-    });
+    }, () => setLoading(false));
     return unsub;
   }, [uid]);
 
@@ -181,7 +181,7 @@ export function useQRCodeSettings(scopeUserId?: string) {
       if (snap.exists()) {
         setSettings({ ...DEFAULT_QR_SETTINGS, ...snap.data() } as QRCodeSettings);
       }
-    });
+    }, () => {});
     return unsub;
   }, [uid]);
 

@@ -76,6 +76,7 @@ export const ROUTE_PAGE_SHARE: Record<string, string> = {
   "/softphone": "softphone",
   "/freezer": "freezer",
   "/login-details": "login_details",
+  "/secure-files": "login_details",
   "/qr-codes": "qrcodes",
 };
 

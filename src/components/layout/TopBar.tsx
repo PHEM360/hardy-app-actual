@@ -73,9 +73,23 @@ const TopBar = () => {
     );
   };
 
+  const uiStyle = theme.uiStyle ?? "classic";
+  const headerBorderClass =
+    uiStyle === "nordic"
+      ? "border-b-2 border-[hsl(var(--gold))]"
+      : uiStyle === "atelier"
+        ? "border-b-[3px] border-double border-[hsl(var(--gold))]"
+        : uiStyle === "obsidian"
+          ? "border-b border-emerald-300/25 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)]"
+          : uiStyle === "pop_press"
+            ? "border-b-[3px] border-[hsl(var(--gold))]"
+            : uiStyle === "aurora_play"
+              ? "border-b border-white/20 shadow-[0_10px_28px_-12px_rgba(88,28,135,0.55)]"
+              : "border-b border-white/5";
+
   return (
     <header
-      className="sticky top-0 z-40 overflow-hidden border-b border-white/5"
+      className={`sticky top-0 z-40 overflow-hidden ${headerBorderClass}`}
       style={{
         background: headerColor || "var(--chrome-header, var(--gradient-hero))",
         paddingTop: "env(safe-area-inset-top, 0px)",
@@ -83,6 +97,24 @@ const TopBar = () => {
     >
       <ChromePhotoRotator urls={backdrop.urls} />
       <ChromeSceneLayer scene={backdrop.scene} density="compact" />
+      {uiStyle === "aurora_play" && (
+        <div
+          aria-hidden="true"
+          className="theme-aurora-banner-sheen pointer-events-none absolute inset-x-0 bottom-0 h-[3px]"
+          style={{
+            background: "linear-gradient(90deg, #60a5fa, #a855f7, #ec4899, #fbbf24, #2dd4bf)",
+          }}
+        />
+      )}
+      {uiStyle === "obsidian" && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-px"
+          style={{
+            background: "linear-gradient(90deg, transparent, rgba(52,211,153,0.7), rgba(56,189,248,0.6), transparent)",
+          }}
+        />
+      )}
       {decorations.length > 0 && (
         <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-40">
           {decorations.map((emoji, i) => (
@@ -96,7 +128,7 @@ const TopBar = () => {
           ))}
         </div>
       )}
-      <div className={`relative flex items-center justify-between px-4 max-w-screen-xl mx-auto w-full ${quote ? "min-h-[4.75rem] py-2" : "h-16"}`}>
+      <div className={`relative flex items-center justify-between px-4 max-w-screen-xl mx-auto w-full ${quote ? "min-h-[4.75rem] py-2" : uiStyle === "nordic" ? "h-14" : "h-16"}`}>
         <div className={`flex items-center gap-3 min-w-0 ${quote ? "max-w-[34%] sm:max-w-[28%]" : ""}`}>
           {renderAvatar()}
           <div className="leading-tight min-w-0">

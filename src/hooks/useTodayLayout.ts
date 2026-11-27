@@ -290,6 +290,9 @@ export function useTodayLayout() {
 
       setLayout(saved);
       setLoaded(true);
+    }, () => {
+      setLayout(buildDefaultLayout());
+      setLoaded(true);
     });
     return unsub;
   }, [dataUid]);

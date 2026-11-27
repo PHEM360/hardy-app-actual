@@ -49,9 +49,13 @@ export function useCalendar(scopeUserId?: string) {
   useEffect(() => {
     if (!uid) return;
     const ref = doc(db, "calendar", uid, "meta", "settings");
-    const unsub = onSnapshot(ref, (snap) => {
-      if (snap.exists()) setSettings(snap.data() as CalendarSettings);
-    });
+    const unsub = onSnapshot(
+      ref,
+      (snap) => {
+        if (snap.exists()) setSettings(snap.data() as CalendarSettings);
+      },
+      () => {},
+    );
     return unsub;
   }, [uid]);
 

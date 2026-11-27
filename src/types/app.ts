@@ -93,8 +93,8 @@ export const FEATURE_MODULES: FeatureModule[] = [
   },
   {
     key: "households",
-    label: "Households",
-    description: "Documents, insurance & shared records",
+    label: "Household Bills",
+    description: "Bills, renewals and shared household records",
     icon: "users",
     route: "/households",
     color: "secondary",
@@ -820,6 +820,11 @@ export interface HouseholdNote {
   /** Tag from settings.noteTypes — empty string = untyped */
   noteType: string;
   pinned?: boolean;
+  ownerId?: string;
+  ownerName?: string;
+  shareMode?: "private" | "household" | "selected";
+  sharedHouseholdId?: string | null;
+  sharedWithUids?: string[];
   createdAt?: any;
   updatedAt?: any;
   createdBy?: string;
@@ -849,6 +854,20 @@ export interface HouseholdDocument {
   fileUrls?: string[]; // all uploaded file URLs (including fileUrl as first)
   fileNames?: string[];
   fileTypes?: string[];
+  ownerId?: string;
+  ownerName?: string;
+  shareMode?: "private" | "household" | "selected";
+  sharedHouseholdId?: string | null;
+  sharedWithUids?: string[];
+  acknowledgedBy?: Record<string, string>;
+  comments?: Array<{
+    id: string;
+    authorId: string;
+    authorName: string;
+    text: string;
+    createdAt: string;
+    parentId?: string | null;
+  }>;
   createdAt?: any;
   updatedAt?: any;
 }

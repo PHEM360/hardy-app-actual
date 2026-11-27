@@ -158,7 +158,7 @@ export function useTattersalls() {
       const unsub = onSnapshot(SHARED_DOC, (snap) => {
         unsub();
         resolve(snap.exists() ? (snap.data().balanceHistory ?? []) : []);
-      });
+      }, () => {});
     });
     await setDoc(SHARED_DOC, { balanceHistory: [...existing, record] }, { merge: true });
   }, []);
@@ -168,7 +168,7 @@ export function useTattersalls() {
       const unsub = onSnapshot(SHARED_DOC, (snap) => {
         unsub();
         resolve(snap.exists() ? (snap.data().expenses ?? []) : []);
-      });
+      }, () => {});
     });
     await setDoc(SHARED_DOC, { expenses: [...existing, expense] }, { merge: true });
   }, []);

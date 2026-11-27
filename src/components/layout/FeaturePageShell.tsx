@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { ChevronLeft, Sparkles } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import PageShareBar from "@/components/sharing/PageShareBar";
+import { useAppearance } from "@/hooks/useAppearance";
 
 interface FeaturePageShellProps {
   title: string;
@@ -22,6 +23,8 @@ interface FeaturePageShellProps {
 const FeaturePageShell = ({ title, subtitle, children, icon, action, sharePage, shareAccess, hideBack, tightGutter }: FeaturePageShellProps) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { theme } = useAppearance();
+  const uiStyle = theme.uiStyle ?? "classic";
   const comparePage = sharePage === "calendar" ? sharePage : null;
   const focusPath = comparePage ? `/${comparePage}-focus` : "";
   const currentPath = comparePage ? `/${comparePage}` : "";
@@ -32,6 +35,28 @@ const FeaturePageShell = ({ title, subtitle, children, icon, action, sharePage, 
     navigate({ pathname: focus ? focusPath : currentPath, search: location.search });
   };
 
+  const isBannerDark = uiStyle === "aurora_play";
+
+  const headerContainerClass =
+    uiStyle === "nordic"
+      ? "relative flex flex-wrap items-center gap-3 border-l-4 border-l-primary border-b border-foreground/20 bg-card px-4 py-3.5 rounded-r-xl shadow-card"
+      : uiStyle === "atelier"
+        ? "relative flex flex-wrap items-center gap-3 border-y-[3px] border-double border-foreground/25 py-4"
+        : uiStyle === "obsidian"
+          ? "relative flex flex-wrap items-center gap-3 overflow-hidden rounded-xl border border-primary/30 bg-card px-4 py-4 shadow-card"
+          : uiStyle === "pop_press"
+            ? "relative flex flex-wrap items-center gap-3 rounded-xl border-2 border-foreground bg-card px-4 py-4 shadow-card"
+            : uiStyle === "aurora_play"
+              ? "relative flex flex-wrap items-center gap-3 overflow-hidden rounded-2xl border border-white/20 px-4 py-4 text-white shadow-elevated"
+              : "relative flex flex-wrap items-center gap-3 border-b border-foreground/20 pb-4 after:absolute after:-bottom-px after:left-0 after:h-[3px] after:w-14 after:bg-gold";
+
+  const iconWrapClass =
+    uiStyle === "pop_press"
+      ? "btn-edge flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-gold text-gold-foreground"
+      : uiStyle === "aurora_play"
+        ? "flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg border border-white/25 bg-white/15 text-white backdrop-blur-sm"
+        : "btn-edge flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground";
+
   return (
     <div
       className="mx-auto w-full min-w-0 overflow-x-hidden py-4 sm:py-5"
@@ -41,8 +66,13 @@ const FeaturePageShell = ({ title, subtitle, children, icon, action, sharePage, 
       }}
     >
       <motion.div
-        initial={{ opacity: 0, y: 8 }}
+        initial={{ opacity: 0, y: uiStyle === "aurora_play" ? 12 : 8 }}
         animate={{ opacity: 1, y: 0 }}
+        transition={
+          uiStyle === "aurora_play"
+            ? { type: "spring", stiffness: 360, damping: 26 }
+            : { duration: 0.2 }
+        }
         className="mb-5"
       >
         {!hideBack && (
@@ -57,20 +87,56 @@ const FeaturePageShell = ({ title, subtitle, children, icon, action, sharePage, 
           </button>
         </div>
         )}
-        <div className="relative flex flex-wrap items-center gap-3 border-b border-foreground/20 pb-4 after:absolute after:-bottom-px after:left-0 after:h-[3px] after:w-14 after:bg-gold">
+        <div
+          className={headerContainerClass}
+          style={
+            uiStyle === "aurora_play"
+              ? { background: "var(--chrome-header, var(--gradient-hero))" }
+              : undefined
+          }
+        >
+          {uiStyle === "obsidian" && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
+              style={{ background: "linear-gradient(90deg, hsl(var(--primary)), hsl(var(--gold)), transparent)" }}
+            />
+          )}
+          {uiStyle === "aurora_play" && (
+            <span
+              aria-hidden="true"
+              className="theme-aurora-banner-sheen pointer-events-none absolute inset-y-0 -left-1/4 w-1/2"
+              style={{
+                background: "linear-gradient(100deg, transparent, rgba(255,255,255,0.18), transparent)",
+              }}
+            />
+          )}
           {icon && (
-            <div className="btn-edge flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <div className={`relative z-10 ${iconWrapClass}`}>
               {icon}
             </div>
           )}
-          <div className="min-w-[60%] flex-1 sm:min-w-0">
-            <h1 className="font-display text-[1.75rem] font-semibold leading-[1.1] text-foreground">{title}</h1>
+          <div className="relative z-10 min-w-[60%] flex-1 sm:min-w-0">
+            {uiStyle === "atelier" && (
+              <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-gold">
+                Hardy Hub Journal
+              </p>
+            )}
+            <h1
+              className={`font-display text-[1.75rem] font-semibold leading-[1.1] ${
+                isBannerDark ? "text-white" : "text-foreground"
+              }`}
+            >
+              {title}
+            </h1>
             {subtitle && (
-              <p className="mt-1 text-sm text-foreground/70">{subtitle}</p>
+              <p className={`mt-1 text-sm ${isBannerDark ? "text-white/80" : "text-foreground/70"}`}>
+                {subtitle}
+              </p>
             )}
           </div>
           {comparePage && (
-            <div className="flex shrink-0 items-center rounded-xl border border-border/60 bg-muted/55 p-1" aria-label={`${comparePage} design`}>
+            <div className="relative z-10 flex shrink-0 items-center rounded-xl border border-border/60 bg-muted/55 p-1" aria-label={`${comparePage} design`}>
               <button
                 type="button"
                 onClick={() => switchDesign(false)}
@@ -88,7 +154,7 @@ const FeaturePageShell = ({ title, subtitle, children, icon, action, sharePage, 
             </div>
           )}
           {(sharePage || action) && (
-            <div className="flex-shrink-0">
+            <div className="relative z-10 flex-shrink-0">
               {sharePage ? <PageShareBar page={sharePage} extra={action} access={shareAccess} /> : action}
             </div>
           )}

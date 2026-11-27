@@ -1,22 +1,68 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Camera, Plus, Trash2, Pencil, X, Maximize2, Minimize2,
-  RefreshCw, Wifi, WifiOff, Info, ChevronDown, ChevronUp,
-  Play, Pause, Settings2,
+  Camera,
+  Plus,
+  Trash2,
+  Pencil,
+  X,
+  Maximize2,
+  RefreshCw,
+  Wifi,
+  Info,
+  ChevronDown,
+  ChevronUp,
+  Play,
+  Pause,
+  Lock,
+  Home,
+  Users,
+  Loader2,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useCameras, type Camera as CameraType, type StreamType } from "@/hooks/useCameras";
+import { JEWEL } from "@/lib/brandPalette";
+import type { StreamType } from "@/hooks/useCameras";
+import { useActiveHousehold } from "@/hooks/useActiveHousehold";
+import { useMyHouseholds } from "@/hooks/useHouseholds";
+import { useAppUsers, type AppUser } from "@/hooks/useAppUsers";
+import {
+  useSharedCameras,
+  type CameraInput,
+  type CameraStoreRecord,
+} from "@/hooks/useDocumentStore";
+import {
+  canManageItem,
+  matchesCameraSearch,
+  shareSummaryText,
+  type HouseholdGlobalFilters,
+  type ShareConfig,
+} from "@/lib/documentSharing";
+import ShareSelector, { type ShareHouseholdOption } from "@/components/household/ShareSelector";
 import Hls from "hls.js";
+
+const SEC = JEWEL.cobalt;
+
+function shareModeIcon(mode: CameraStoreRecord["shareMode"]) {
+  if (mode === "private") return Lock;
+  if (mode === "household") return Home;
+  return Users;
+}
 
 // ── HLS player ────────────────────────────────────────────────────────────────
 function HlsPlayer({ url, active }: { url: string; active: boolean }) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const hlsRef   = useRef<Hls | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
 
   useEffect(() => {
     if (!active || !videoRef.current) return;
@@ -27,20 +73,26 @@ function HlsPlayer({ url, active }: { url: string; active: boolean }) {
       hlsRef.current = hls;
       hls.loadSource(url);
       hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => { video.play().catch(() => {}); });
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        video.play().catch(() => {});
+      });
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      // Safari native HLS
       video.src = url;
       video.play().catch(() => {});
     }
-    return () => { hlsRef.current?.destroy(); hlsRef.current = null; };
+    return () => {
+      hlsRef.current?.destroy();
+      hlsRef.current = null;
+    };
   }, [url, active]);
 
   return (
     <video
       ref={videoRef}
-      className="w-full h-full object-contain bg-black rounded-xl"
-      autoPlay muted playsInline
+      className="h-full w-full bg-black object-contain"
+      autoPlay
+      muted
+      playsInline
     />
   );
 }
@@ -49,32 +101,40 @@ function HlsPlayer({ url, active }: { url: string; active: boolean }) {
 function MjpegPlayer({ url, active }: { url: string; active: boolean }) {
   const [key, setKey] = useState(0);
   return active ? (
-    <div className="relative w-full h-full">
+    <div className="relative h-full w-full">
       <img
         key={key}
         src={url}
-        className="w-full h-full object-contain bg-black rounded-xl"
+        className="h-full w-full bg-black object-contain"
         onError={() => setTimeout(() => setKey((k) => k + 1), 3000)}
         alt="MJPEG stream"
       />
       <button
+        type="button"
         onClick={() => setKey((k) => k + 1)}
         title="Reload stream"
-        className="absolute top-2 right-2 bg-black/50 hover:bg-black/70 text-white p-1.5 rounded-lg"
+        className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-md bg-black/70 text-white"
       >
-        <RefreshCw className="w-3.5 h-3.5" />
+        <RefreshCw className="h-4 w-4" />
       </button>
     </div>
   ) : null;
 }
 
 // ── Snapshot player ───────────────────────────────────────────────────────────
-function SnapshotPlayer({ url, refreshSecs = 5, active }: { url: string; refreshSecs?: number; active: boolean }) {
+function SnapshotPlayer({
+  url,
+  refreshSecs = 5,
+  active,
+}: {
+  url: string;
+  refreshSecs?: number;
+  active: boolean;
+}) {
   const [src, setSrc] = useState("");
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const refresh = useCallback(() => {
-    // Cache-bust by appending timestamp
     setSrc(`${url}${url.includes("?") ? "&" : "?"}_t=${Date.now()}`);
     setLastUpdated(new Date());
   }, [url]);
@@ -87,24 +147,25 @@ function SnapshotPlayer({ url, refreshSecs = 5, active }: { url: string; refresh
   }, [active, refresh, refreshSecs]);
 
   return active ? (
-    <div className="relative w-full h-full">
+    <div className="relative h-full w-full">
       {src && (
         <img
           src={src}
-          className="w-full h-full object-contain bg-black rounded-xl"
+          className="h-full w-full bg-black object-contain"
           alt="Camera snapshot"
         />
       )}
-      <div className="absolute bottom-2 left-2 bg-black/50 text-white text-[10px] px-2 py-1 rounded-lg">
+      <div className="absolute bottom-2 left-2 rounded-md bg-black/70 px-2 py-1 text-[10px] font-semibold text-white">
         Refreshing every {refreshSecs}s
         {lastUpdated && ` · ${lastUpdated.toLocaleTimeString()}`}
       </div>
       <button
+        type="button"
         onClick={refresh}
         title="Refresh now"
-        className="absolute top-2 right-2 bg-black/50 hover:bg-black/70 text-white p-1.5 rounded-lg"
+        className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-md bg-black/70 text-white"
       >
-        <RefreshCw className="w-3.5 h-3.5" />
+        <RefreshCw className="h-4 w-4" />
       </button>
     </div>
   ) : null;
@@ -113,15 +174,25 @@ function SnapshotPlayer({ url, refreshSecs = 5, active }: { url: string; refresh
 // ── Camera tile ───────────────────────────────────────────────────────────────
 function CameraTile({
   camera,
+  currentUid,
+  households,
+  appUsers,
   onEdit,
   onDelete,
 }: {
-  camera: CameraType;
+  camera: CameraStoreRecord;
+  currentUid: string | null;
+  households: ShareHouseholdOption[];
+  appUsers: AppUser[];
   onEdit: () => void;
   onDelete: () => void;
 }) {
   const [active, setActive] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+
+  const canManage = canManageItem(camera, currentUid);
+  const ShareIcon = shareModeIcon(camera.shareMode);
+  const shareLabel = shareSummaryText(camera, currentUid, households, appUsers);
 
   const streamLabel: Record<StreamType, string> = {
     mjpeg: "MJPEG",
@@ -130,32 +201,39 @@ function CameraTile({
     webrtc: "WebRTC",
   };
 
-  const streamColour: Record<StreamType, string> = {
-    mjpeg:    "bg-blue-100 text-blue-700",
-    hls:      "bg-purple-100 text-purple-700",
-    snapshot: "bg-green-100 text-green-700",
-    webrtc:   "bg-orange-100 text-orange-700",
+  const streamTone: Record<StreamType, string> = {
+    mjpeg: JEWEL.cobalt,
+    hls: JEWEL.aubergine,
+    snapshot: JEWEL.forest,
+    webrtc: JEWEL.bronze,
   };
 
   const Viewer = () => {
     if (!active) return null;
-    if (camera.streamType === "hls")      return <HlsPlayer url={camera.streamUrl} active={active} />;
-    if (camera.streamType === "mjpeg")    return <MjpegPlayer url={camera.streamUrl} active={active} />;
-    if (camera.streamType === "snapshot") return <SnapshotPlayer url={camera.streamUrl} refreshSecs={camera.snapshotRefreshSecs ?? 5} active={active} />;
-    // WebRTC — open in new tab (go2rtc built-in player)
+    if (camera.streamType === "hls") return <HlsPlayer url={camera.streamUrl} active={active} />;
+    if (camera.streamType === "mjpeg") return <MjpegPlayer url={camera.streamUrl} active={active} />;
+    if (camera.streamType === "snapshot") {
+      return (
+        <SnapshotPlayer
+          url={camera.streamUrl}
+          refreshSecs={camera.snapshotRefreshSecs ?? 5}
+          active={active}
+        />
+      );
+    }
     return (
-      <div className="flex flex-col items-center justify-center w-full h-full bg-black rounded-xl gap-3 p-4">
-        <Wifi className="w-8 h-8 text-white/60" />
-        <p className="text-white/70 text-xs text-center">
-          WebRTC streams open in the go2rtc player
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-black p-4">
+        <Wifi className="h-8 w-8 text-white/60" />
+        <p className="text-center text-xs text-white/75">
+          WebRTC streams open in the go2rtc player.
         </p>
         <a
           href={camera.streamUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white rounded-lg text-xs font-semibold"
+          className="rounded-md bg-white/20 px-3 py-2 text-xs font-bold text-white"
         >
-          Open stream ↗
+          Open stream
         </a>
       </div>
     );
@@ -163,71 +241,109 @@ function CameraTile({
 
   return (
     <>
-      <div className="rounded-2xl bg-card border border-border/50 overflow-hidden shadow-soft">
+      <div className="overflow-hidden rounded-xl border border-foreground/20 bg-card shadow-card">
         {/* Preview area */}
-        <div
-          className="relative bg-black"
-          style={{ aspectRatio: "16/9" }}
-        >
+        <div className="relative bg-black" style={{ aspectRatio: "16/9" }}>
           {active ? (
             <Viewer />
           ) : (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
-              <Camera className="w-8 h-8 text-white/30" />
-              <p className="text-white/40 text-xs">{camera.name}</p>
+              <Camera className="h-8 w-8 text-white/35" />
+              <p className="text-xs font-medium text-white/55">{camera.name}</p>
             </div>
           )}
 
           {/* Overlay controls */}
-          <div className="absolute inset-0 flex items-end justify-between p-2 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 hover:opacity-100 transition-opacity">
+          <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between">
             <button
+              type="button"
               onClick={() => setActive((a) => !a)}
-              className="bg-black/50 hover:bg-black/70 text-white p-1.5 rounded-lg"
+              className="flex h-9 w-9 items-center justify-center rounded-md bg-black/70 text-white"
+              aria-label={active ? "Stop stream" : "Start stream"}
             >
-              {active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              {active ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
             </button>
             <button
-              onClick={() => setFullscreen(true)}
-              className="bg-black/50 hover:bg-black/70 text-white p-1.5 rounded-lg"
+              type="button"
+              onClick={() => {
+                if (!active) setActive(true);
+                setFullscreen(true);
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-md bg-black/70 text-white"
+              aria-label="Fullscreen stream"
             >
-              <Maximize2 className="w-3.5 h-3.5" />
+              <Maximize2 className="h-4 w-4" />
             </button>
           </div>
 
-          {/* Status pill */}
-          <div className={`absolute top-2 left-2 flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${active ? "bg-red-500 text-white" : "bg-black/50 text-white/70"}`}>
-            <span className={`w-1.5 h-1.5 rounded-full ${active ? "bg-white animate-pulse" : "bg-white/40"}`} />
-            {active ? "LIVE" : "Off"}
+          {/* Live status tag */}
+          <div
+            className={`absolute left-2 top-2 flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] ${
+              active ? "bg-[#9B2C2C] text-white" : "bg-black/70 text-white/80"
+            }`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${active ? "animate-pulse bg-white" : "bg-white/40"}`} />
+            {active ? "Live" : "Off"}
           </div>
         </div>
 
         {/* Footer */}
-        <div className="p-3 flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-card-foreground truncate">{camera.name}</p>
-            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+        <div className="space-y-2 p-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold text-foreground">{camera.name}</p>
               {camera.location && (
-                <span className="text-[10px] text-muted-foreground">{camera.location}</span>
+                <p className="truncate text-xs text-foreground/70">{camera.location}</p>
               )}
-              <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${streamColour[camera.streamType]}`}>
-                {streamLabel[camera.streamType]}
-              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setActive((a) => !a)}
+                className={`flex h-10 w-10 items-center justify-center rounded-md border transition-colors ${
+                  active
+                    ? "btn-edge border-[#9B2C2C] bg-[#9B2C2C] text-white"
+                    : "btn-edge border-[#1F6B4F] bg-[#1F6B4F] text-white"
+                }`}
+                title={active ? "Stop stream" : "Start stream"}
+                aria-label={active ? "Stop stream" : "Start stream"}
+              >
+                {active ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              </button>
+              {canManage && (
+                <>
+                  <button
+                    type="button"
+                    onClick={onEdit}
+                    className="flex h-10 w-10 items-center justify-center rounded-md border border-foreground/20 bg-background text-foreground hover:border-[var(--sec)]"
+                    aria-label="Edit camera"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onDelete}
+                    className="flex h-10 w-10 items-center justify-center rounded-md border border-foreground/20 bg-background text-foreground hover:border-destructive hover:text-destructive"
+                    aria-label="Delete camera"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </>
+              )}
             </div>
           </div>
-          <div className="flex gap-1 flex-shrink-0">
-            <button
-              onClick={() => setActive((a) => !a)}
-              className={`p-1.5 rounded-lg transition-colors ${active ? "text-red-500 hover:bg-red-50" : "text-green-600 hover:bg-green-50"}`}
-              title={active ? "Stop stream" : "Start stream"}
+
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-foreground/10 pt-2">
+            <span
+              className="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-white"
+              style={{ backgroundColor: streamTone[camera.streamType] }}
             >
-              {active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            </button>
-            <button onClick={onEdit} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors">
-              <Pencil className="w-3.5 h-3.5" />
-            </button>
-            <button onClick={onDelete} className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors">
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+              {streamLabel[camera.streamType]}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-md border border-foreground/20 bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground">
+              <ShareIcon className="h-3 w-3" />
+              {shareLabel}
+            </span>
           </div>
         </div>
       </div>
@@ -239,24 +355,26 @@ function CameraTile({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black z-50 flex flex-col"
+            className="fixed inset-0 z-50 flex flex-col bg-black"
           >
             <div
               className="flex items-center justify-between p-4"
               style={{ paddingTop: "max(1rem, env(safe-area-inset-top, 0px))" }}
             >
               <div>
-                <h3 className="text-white font-semibold">{camera.name}</h3>
-                {camera.location && <p className="text-white/60 text-xs">{camera.location}</p>}
+                <h3 className="font-semibold text-white">{camera.name}</h3>
+                {camera.location && <p className="text-xs text-white/60">{camera.location}</p>}
               </div>
               <button
+                type="button"
                 onClick={() => setFullscreen(false)}
-                className="text-white/70 hover:text-white p-2"
+                className="flex h-10 w-10 items-center justify-center rounded-md bg-white/15 text-white"
+                aria-label="Close fullscreen"
               >
-                <X className="w-5 h-5" />
+                <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="flex-1 flex items-center justify-center p-4">
+            <div className="flex flex-1 items-center justify-center p-4">
               <div className="w-full max-w-4xl" style={{ aspectRatio: "16/9" }}>
                 <Viewer />
               </div>
@@ -268,108 +386,225 @@ function CameraTile({
   );
 }
 
-// ── Add/Edit dialog ───────────────────────────────────────────────────────────
-const BLANK: Omit<CameraType, "id"> = {
-  name: "",
-  location: "",
-  streamUrl: "",
-  streamType: "mjpeg",
-  snapshotRefreshSecs: 5,
-  notes: "",
-};
+// ── Add / Edit dialog ─────────────────────────────────────────────────────────
 
 function CameraDialog({
   open,
   initial,
+  households,
+  defaultHouseholdId,
+  appUsers,
+  currentUid,
   onClose,
   onSave,
 }: {
   open: boolean;
-  initial?: Omit<CameraType, "id">;
+  initial: CameraStoreRecord | null;
+  households: ShareHouseholdOption[];
+  defaultHouseholdId: string | null;
+  appUsers: AppUser[];
+  currentUid: string | null;
   onClose: () => void;
-  onSave: (cam: Omit<CameraType, "id">) => Promise<void>;
+  onSave: (cam: CameraInput) => Promise<void>;
 }) {
-  const [form, setForm] = useState<Omit<CameraType, "id">>(BLANK);
+  const buildBlank = useCallback(
+    (): CameraInput => ({
+      name: "",
+      location: "",
+      streamUrl: "",
+      streamType: "mjpeg",
+      snapshotRefreshSecs: 5,
+      notes: "",
+      share: {
+        shareMode: "private",
+        sharedHouseholdId: defaultHouseholdId ?? households[0]?.id ?? null,
+        sharedWithUids: [],
+      },
+    }),
+    [defaultHouseholdId, households],
+  );
+
+  const [form, setForm] = useState<CameraInput>(buildBlank);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => { if (open) setForm(initial ?? BLANK); }, [open, initial]);
+  useEffect(() => {
+    if (!open) return;
+    if (initial) {
+      setForm({
+        name: initial.name,
+        location: initial.location ?? "",
+        streamUrl: initial.streamUrl,
+        streamType: initial.streamType,
+        snapshotRefreshSecs: initial.snapshotRefreshSecs ?? 5,
+        notes: initial.notes ?? "",
+        share: {
+          shareMode: initial.shareMode,
+          sharedHouseholdId: initial.sharedHouseholdId ?? defaultHouseholdId ?? households[0]?.id ?? null,
+          sharedWithUids: initial.sharedWithUids ?? [],
+        },
+      });
+    } else {
+      setForm(buildBlank());
+    }
+  }, [open, initial, buildBlank, defaultHouseholdId, households]);
 
-  const set = <K extends keyof typeof BLANK>(k: K, v: (typeof BLANK)[K]) =>
+  const set = <K extends keyof CameraInput>(k: K, v: CameraInput[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
 
   const handleSave = async () => {
     if (!form.name.trim() || !form.streamUrl.trim()) return;
+    if (form.share.shareMode === "household" && !form.share.sharedHouseholdId) {
+      toast.error("Please choose a household or switch to Don't share.");
+      return;
+    }
+    if (form.share.shareMode === "selected" && form.share.sharedWithUids.length === 0) {
+      toast.error("Please select at least one person to share with.");
+      return;
+    }
     setSaving(true);
-    try { await onSave(form); onClose(); }
-    finally { setSaving(false); }
+    try {
+      await onSave(form);
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save camera");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent aria-describedby={undefined} className="max-w-sm mx-4">
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[90dvh] max-w-md overflow-y-auto rounded-2xl"
+        style={{ ["--sec" as string]: SEC }}
+      >
         <DialogHeader>
-          <DialogTitle className="font-display flex items-center gap-2">
-            <Camera className="w-4 h-4 text-blue-600" />
+          <DialogTitle className="flex items-center gap-2 font-display">
+            <Camera className="h-4 w-4" />
             {initial ? "Edit Camera" : "Add Camera"}
           </DialogTitle>
         </DialogHeader>
-        <div className="space-y-3 pt-1">
+        <div className="space-y-3.5 pt-1">
           <div className="space-y-1.5">
-            <Label>Camera name *</Label>
-            <Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Front Door, Garden" className="h-11 rounded-xl" />
+            <Label className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/70">
+              Camera name
+            </Label>
+            <Input
+              value={form.name}
+              onChange={(e) => set("name", e.target.value)}
+              placeholder="e.g. Front Door, Garden"
+              className="h-11 rounded-lg"
+            />
           </div>
+
           <div className="space-y-1.5">
-            <Label>Location <span className="text-muted-foreground font-normal">(optional)</span></Label>
-            <Input value={form.location ?? ""} onChange={(e) => set("location", e.target.value)} placeholder="e.g. Outside, Living Room" className="h-11 rounded-xl" />
+            <Label className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/70">
+              Location (optional)
+            </Label>
+            <Input
+              value={form.location ?? ""}
+              onChange={(e) => set("location", e.target.value)}
+              placeholder="e.g. Outside, Living Room"
+              className="h-11 rounded-lg"
+            />
           </div>
+
           <div className="space-y-1.5">
-            <Label>Stream type *</Label>
-            <Select value={form.streamType} onValueChange={(v) => set("streamType", v as StreamType)}>
-              <SelectTrigger className="h-11 rounded-xl"><SelectValue /></SelectTrigger>
+            <Label className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/70">
+              Stream type
+            </Label>
+            <Select
+              value={form.streamType}
+              onValueChange={(v) => set("streamType", v as StreamType)}
+            >
+              <SelectTrigger className="h-11 rounded-lg">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
-                <SelectItem value="mjpeg">MJPEG — Motion JPEG (go2rtc / most cameras)</SelectItem>
-                <SelectItem value="hls">HLS — HTTP Live Streaming (go2rtc)</SelectItem>
-                <SelectItem value="snapshot">Snapshot — Refreshing JPEG still</SelectItem>
-                <SelectItem value="webrtc">WebRTC — Low latency (opens go2rtc)</SelectItem>
+                <SelectItem value="mjpeg">MJPEG (go2rtc or most IP cameras)</SelectItem>
+                <SelectItem value="hls">HLS (HTTP Live Streaming)</SelectItem>
+                <SelectItem value="snapshot">Snapshot (refreshing JPEG still)</SelectItem>
+                <SelectItem value="webrtc">WebRTC (opens go2rtc player)</SelectItem>
               </SelectContent>
             </Select>
           </div>
+
           <div className="space-y-1.5">
-            <Label>Stream URL *</Label>
+            <Label className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/70">
+              Stream URL
+            </Label>
             <Input
               value={form.streamUrl}
               onChange={(e) => set("streamUrl", e.target.value)}
               placeholder={
-                form.streamType === "mjpeg"    ? "http://192.168.1.x:1984/api/stream.mjpeg?src=cam1" :
-                form.streamType === "hls"      ? "http://192.168.1.x:1984/api/stream.m3u8?src=cam1" :
-                form.streamType === "snapshot" ? "http://192.168.1.x/snapshot.jpg" :
-                                                  "http://192.168.1.x:1984/cam1"
+                form.streamType === "mjpeg"
+                  ? "http://192.168.1.x:1984/api/stream.mjpeg?src=cam1"
+                  : form.streamType === "hls"
+                    ? "http://192.168.1.x:1984/api/stream.m3u8?src=cam1"
+                    : form.streamType === "snapshot"
+                      ? "http://192.168.1.x/snapshot.jpg"
+                      : "http://192.168.1.x:1984/cam1"
               }
-              className="h-11 rounded-xl text-xs font-mono"
+              className="h-11 rounded-lg font-mono text-xs"
             />
           </div>
+
           {form.streamType === "snapshot" && (
             <div className="space-y-1.5">
-              <Label>Refresh interval (seconds)</Label>
+              <Label className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/70">
+                Refresh interval (seconds)
+              </Label>
               <Input
-                type="number" min={1} max={60}
+                type="number"
+                min={1}
+                max={60}
                 value={form.snapshotRefreshSecs ?? ""}
-                onChange={(e) => set("snapshotRefreshSecs", e.target.value === "" ? undefined : Number(e.target.value))}
-                className="h-11 rounded-xl"
+                onChange={(e) =>
+                  set(
+                    "snapshotRefreshSecs",
+                    e.target.value === "" ? undefined : Number(e.target.value),
+                  )
+                }
+                className="h-11 rounded-lg"
               />
             </div>
           )}
+
+          <ShareSelector
+            value={form.share}
+            onChange={(next) => set("share", next)}
+            households={households}
+            appUsers={appUsers}
+            currentUid={currentUid}
+            accentColor={SEC}
+          />
+
           <div className="space-y-1.5">
-            <Label>Notes <span className="text-muted-foreground font-normal">(optional)</span></Label>
-            <Input value={form.notes ?? ""} onChange={(e) => set("notes", e.target.value)} placeholder="e.g. Tapo C200, password saved in vault" className="h-11 rounded-xl" />
+            <Label className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/70">
+              Notes (optional)
+            </Label>
+            <Input
+              value={form.notes ?? ""}
+              onChange={(e) => set("notes", e.target.value)}
+              placeholder="e.g. Tapo C200, password saved in vault"
+              className="h-11 rounded-lg"
+            />
           </div>
-          <Button
-            onClick={handleSave}
-            disabled={saving || !form.name.trim() || !form.streamUrl.trim()}
-            className="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white"
-          >
-            {saving ? "Saving…" : initial ? "Save Changes" : "Add Camera"}
-          </Button>
+
+          <div className="flex gap-2 pt-1">
+            <Button variant="outline" className="flex-1" onClick={onClose} disabled={saving}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void handleSave()}
+              disabled={saving || !form.name.trim() || !form.streamUrl.trim()}
+              className="flex-1"
+            >
+              {saving ? <Loader2 className="animate-spin" /> : <Plus />}
+              {initial ? "Save changes" : "Add camera"}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>
@@ -380,16 +615,17 @@ function CameraDialog({
 function SetupGuide() {
   const [open, setOpen] = useState(false);
   return (
-    <div className="rounded-2xl border border-blue-200/60 bg-blue-50/50 overflow-hidden">
+    <div className="overflow-hidden rounded-xl border border-foreground/20 bg-card shadow-card">
       <button
+        type="button"
         onClick={() => setOpen((x) => !x)}
-        className="w-full flex items-center justify-between p-4 text-sm font-semibold text-blue-700"
+        className="flex min-h-[44px] w-full items-center justify-between px-4 py-3 text-left text-xs font-bold text-foreground"
       >
         <div className="flex items-center gap-2">
-          <Info className="w-4 h-4" />
+          <Info className="h-4 w-4 text-[var(--sec)]" />
           How to connect your Tapo (RTSP) camera
         </div>
-        {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+        {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
       </button>
       <AnimatePresence>
         {open && (
@@ -399,37 +635,41 @@ function SetupGuide() {
             exit={{ height: 0, opacity: 0 }}
             className="overflow-hidden"
           >
-            <div className="px-4 pb-4 space-y-3 border-t border-blue-200/60 text-xs text-blue-900">
-              <p className="pt-3 font-semibold">Browsers can't play RTSP directly — you need a local proxy. The easiest option is <strong>go2rtc</strong>:</p>
-              <ol className="space-y-2 list-decimal list-inside">
+            <div className="space-y-3 border-t border-foreground/15 px-4 pb-4 pt-3 text-xs text-foreground/85">
+              <p className="font-semibold">
+                Browsers cannot play RTSP directly, so you need a local proxy. The easiest option is <strong>go2rtc</strong>.
+              </p>
+              <ol className="list-inside list-decimal space-y-2">
                 <li>
                   <strong>Download go2rtc</strong> from{" "}
-                  <a href="https://github.com/AlexxIT/go2rtc/releases" target="_blank" rel="noopener noreferrer" className="underline text-blue-700">
+                  <a
+                    href="https://github.com/AlexxIT/go2rtc/releases"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  >
                     github.com/AlexxIT/go2rtc
                   </a>{" "}
                   and run it on a PC or Raspberry Pi on your home network.
                 </li>
                 <li>
-                  <strong>Configure your Tapo camera</strong>. Create a <code className="bg-blue-100 px-1 rounded">go2rtc.yaml</code> file:
-                  <pre className="mt-1 bg-blue-100/70 rounded-lg p-2 text-[10px] overflow-x-auto">{`streams:
+                  <strong>Configure your Tapo camera</strong> in a{" "}
+                  <code className="rounded bg-background px-1 py-0.5">go2rtc.yaml</code> file:
+                  <pre className="mt-1 overflow-x-auto rounded-lg border border-foreground/15 bg-background p-2 text-[10px]">{`streams:
   tapo_cam:
     - rtsp://admin:YOUR_PASSWORD@192.168.1.x:554/stream1`}</pre>
-                  (Find your camera IP in the Tapo app → Camera Settings)
                 </li>
                 <li>
-                  <strong>Start go2rtc</strong> — it runs a local web server on port <code className="bg-blue-100 px-1 rounded">1984</code>.
+                  <strong>Start go2rtc</strong>. It runs a local web server on port{" "}
+                  <code className="rounded bg-background px-1 py-0.5">1984</code>.
                 </li>
                 <li>
                   <strong>Add the camera here</strong> using one of these URLs:
-                  <pre className="mt-1 bg-blue-100/70 rounded-lg p-2 text-[10px] overflow-x-auto">{`MJPEG:    http://YOUR_PC_IP:1984/api/stream.mjpeg?src=tapo_cam
+                  <pre className="mt-1 overflow-x-auto rounded-lg border border-foreground/15 bg-background p-2 text-[10px]">{`MJPEG:    http://YOUR_PC_IP:1984/api/stream.mjpeg?src=tapo_cam
 HLS:      http://YOUR_PC_IP:1984/api/stream.m3u8?src=tapo_cam
 Snapshot: http://YOUR_PC_IP:1984/api/frame.jpeg?src=tapo_cam`}</pre>
                 </li>
               </ol>
-              <p className="text-blue-700/80">
-                💡 <strong>Tip:</strong> go2rtc also supports ONVIF auto-discovery. You can open{" "}
-                <code className="bg-blue-100 px-1 rounded">http://YOUR_PC_IP:1984</code> in a browser to see the go2rtc dashboard and confirm your stream is working before adding it here.
-              </p>
             </div>
           </motion.div>
         )}
@@ -439,39 +679,68 @@ Snapshot: http://YOUR_PC_IP:1984/api/frame.jpeg?src=tapo_cam`}</pre>
 }
 
 // ── Main export ───────────────────────────────────────────────────────────────
-export default function CamerasSection() {
-  const { cameras, loading, addCamera, updateCamera, deleteCamera } = useCameras();
-  const [addOpen, setAddOpen] = useState(false);
-  const [editCam, setEditCam] = useState<CameraType | null>(null);
+export default function CamerasSection({
+  globalFilters,
+  onClearGlobalFilters,
+}: {
+  globalFilters?: Pick<HouseholdGlobalFilters, "query" | "userId">;
+  onClearGlobalFilters?: () => void;
+} = {}) {
+  const { cameras, loading, currentUid, addCamera, updateCamera, deleteCamera } = useSharedCameras();
+  const { activeHouseholdId, availableHouseholds } = useActiveHousehold();
+  const { households: myHouseholds } = useMyHouseholds();
+  const appUsers = useAppUsers();
 
-  const handleSave = async (cam: Omit<CameraType, "id">) => {
-    if (editCam?.id) {
-      await updateCamera(editCam.id, cam);
+  const householdOptions = useMemo<ShareHouseholdOption[]>(() => {
+    const memberMap = new Map(myHouseholds.map((h) => [h.id, h.memberIds]));
+    return availableHouseholds.map((h) => ({
+      id: h.id,
+      name: h.name,
+      memberIds: memberMap.get(h.id),
+    }));
+  }, [availableHouseholds, myHouseholds]);
+
+  const hasGlobalFilter = Boolean(
+    globalFilters && (globalFilters.query.trim() || globalFilters.userId !== "all"),
+  );
+
+  const filteredCameras = useMemo(() => {
+    if (!globalFilters) return cameras;
+    return cameras.filter((cam) =>
+      matchesCameraSearch(cam, globalFilters, { appUsers, households: householdOptions }),
+    );
+  }, [cameras, globalFilters, appUsers, householdOptions]);
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [editCam, setEditCam] = useState<CameraStoreRecord | null>(null);
+
+  const handleSave = async (cam: CameraInput) => {
+    if (editCam) {
+      await updateCamera(editCam, cam);
+      toast.success("Camera updated");
     } else {
       await addCamera(cam);
+      toast.success("Camera added");
     }
   };
 
   return (
-    <div className="space-y-5 pb-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="p-1.5 rounded-xl bg-blue-500/15">
-            <Camera className="w-4 h-4 text-blue-600" />
-          </div>
-          <div>
-            <h3 className="text-sm font-bold text-card-foreground">Cameras</h3>
-            <p className="text-[11px] text-muted-foreground">Live streams &amp; snapshots</p>
-          </div>
-        </div>
+    <div className="space-y-4 pb-6" style={{ ["--sec" as string]: SEC }}>
+      {/* Action bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Button
-          onClick={() => { setEditCam(null); setAddOpen(true); }}
-          size="sm"
-          className="rounded-xl h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white gap-1"
+          onClick={() => {
+            setEditCam(null);
+            setAddOpen(true);
+          }}
         >
-          <Plus className="w-3.5 h-3.5" /> Add Camera
+          <Plus /> Add camera
         </Button>
+        <p className="text-xs font-semibold text-foreground/70">
+          {hasGlobalFilter
+            ? `${filteredCameras.length} of ${cameras.length} ${cameras.length === 1 ? "camera" : "cameras"} matching`
+            : `${cameras.length} ${cameras.length === 1 ? "camera" : "cameras"} available`}
+        </p>
       </div>
 
       {/* Setup guide */}
@@ -479,38 +748,80 @@ export default function CamerasSection() {
 
       {/* Grid */}
       {loading ? (
-        <div className="py-8 text-center text-sm text-muted-foreground">Loading…</div>
-      ) : cameras.length === 0 ? (
-        <div className="py-12 flex flex-col items-center gap-3 text-center">
-          <div className="p-4 rounded-2xl bg-muted/40">
-            <Camera className="w-8 h-8 text-muted-foreground/50" />
+        <div className="flex items-center justify-center gap-2 py-12 text-sm text-foreground/70">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading cameras
+        </div>
+      ) : filteredCameras.length === 0 ? (
+        <div className="overflow-hidden rounded-xl border border-foreground/20 bg-card shadow-card">
+          <div
+            className="band flex items-center gap-2.5 px-4 py-3 text-white"
+            style={{ backgroundColor: SEC }}
+          >
+            <Camera className="h-5 w-5" />
+            <span className="font-display text-base font-bold">
+              {cameras.length === 0 ? "No cameras added yet" : "No matching cameras"}
+            </span>
           </div>
-          <p className="text-sm font-semibold text-card-foreground">No cameras added yet</p>
-          <p className="text-xs text-muted-foreground max-w-xs">
-            Add a camera using its MJPEG, HLS or snapshot URL. See the setup guide above to connect a Tapo RTSP camera.
-          </p>
-          <Button onClick={() => setAddOpen(true)} size="sm" className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white gap-1 mt-1">
-            <Plus className="w-3.5 h-3.5" /> Add Camera
-          </Button>
+          <div className="space-y-3 p-4">
+            <p className="text-sm text-foreground/85">
+              {cameras.length === 0
+                ? "Add a camera using its MJPEG, HLS or snapshot URL, then choose whether to keep it private, share it with your household or share it with selected people."
+                : "No cameras match your current search or person filter."}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {hasGlobalFilter && onClearGlobalFilters && (
+                <Button variant="outline" onClick={onClearGlobalFilters}>
+                  <X /> Clear filters
+                </Button>
+              )}
+              <Button
+                onClick={() => {
+                  setEditCam(null);
+                  setAddOpen(true);
+                }}
+              >
+                <Plus /> Add camera
+              </Button>
+            </div>
+          </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {cameras.map((cam) => (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {filteredCameras.map((cam) => (
             <CameraTile
-              key={cam.id}
+              key={cam.storeKey}
               camera={cam}
-              onEdit={() => { setEditCam(cam); setAddOpen(true); }}
-              onDelete={() => cam.id && deleteCamera(cam.id)}
+              currentUid={currentUid}
+              households={householdOptions}
+              appUsers={appUsers}
+              onEdit={() => {
+                setEditCam(cam);
+                setAddOpen(true);
+              }}
+              onDelete={() => {
+                void deleteCamera(cam)
+                  .then(() => toast.success("Camera removed"))
+                  .catch((err) =>
+                    toast.error(err instanceof Error ? err.message : "Could not remove camera"),
+                  );
+              }}
             />
           ))}
         </div>
       )}
 
-      {/* Add/edit dialog */}
+      {/* Add / edit dialog */}
       <CameraDialog
         open={addOpen}
-        initial={editCam ? (({ id, ...rest }) => rest)(editCam) : undefined}
-        onClose={() => { setAddOpen(false); setEditCam(null); }}
+        initial={editCam}
+        households={householdOptions}
+        defaultHouseholdId={activeHouseholdId}
+        appUsers={appUsers}
+        currentUid={currentUid}
+        onClose={() => {
+          setAddOpen(false);
+          setEditCam(null);
+        }}
         onSave={handleSave}
       />
     </div>

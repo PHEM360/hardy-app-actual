@@ -72,7 +72,7 @@ export function useSoftphone() {
       }, () => undefined),
       onSnapshot(doc(db, "phoneSettings", dataUid), (snap) => {
         setMyMobile(String(snap.data()?.myMobile || ""));
-      }),
+      }, () => {}),
     ];
     return () => unsubs.forEach((u) => u());
   }, [dataUid]);
